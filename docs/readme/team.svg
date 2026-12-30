@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="124" height="28" viewBox="0 -2 124 28" role="img" aria-label="Bloatmark Team">
+  <rect x="0.5" y="0.5" width="123" height="23" rx="6" fill="#19262e" stroke="#425565"/>
+  <g transform="translate(-1 0) scale(.72)" fill="#ffcf47">
+    <path fill-rule="evenodd" d="M17 10h2v2h6v-2h2v2h2v2h2v2h2v8h-2v2h-2v2h-2v2h-2v-2h-2v2h-2v-2h-4v2h-2v-4h-2v-2h-2v2H9V16h2v2h2v-4h2v-2h2zM17 18h2v4h-2zM25 16h2v2h-2zM29 20h4v2h-4z"/>
+    <path d="M18 5l4 2 3-4 3 4 4-2-2 5h-10z" transform="translate(-2 -1)" fill="#ff938f"/>
+  </g>
+  <text x="73.5" y="16.3" text-anchor="middle" fill="#fff6e3" font-family="Segoe UI, Arial, Liberation Sans, sans-serif" font-size="12" font-weight="700">Bloatmark Team</text>
+</svg>

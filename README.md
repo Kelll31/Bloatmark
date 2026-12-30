@@ -21,13 +21,19 @@
   <a href="https://github.com/Kelll31/Bloatmark/releases/download/v0.1.0-alpha.1/SHA256SUMS"><img src="docs/readme/sha256.svg" alt="Download SHA-256 checksums"></a>
   <a href="docs/STATUS.md"><img src="docs/readme/status-en.svg" alt="Project status"></a>
   <a href="LICENSE"><img src="docs/readme/license.svg" alt="MIT license"></a>
+  <a href="https://github.com/Kelll31/Bloatmark/releases"><img src="https://raw.githubusercontent.com/Kelll31/Bloatmark/readme-stats/downloads-en.svg" alt="Windows x64 ZIP downloads across all releases"></a>
+  <a href="https://github.com/Kelll31/Bloatmark/stargazers"><img src="https://raw.githubusercontent.com/Kelll31/Bloatmark/readme-stats/stars-en.svg" alt="GitHub stars"></a>
+  <a href="https://github.com/Kelll31/Bloatmark/graphs/contributors"><img src="docs/readme/team.svg" alt="Bloatmark Team · View contributors"></a>
 </p>
 
 <p align="center">
   <b>English</b> · <a href="README.ru.md">Русский</a> · <a href="README.es.md">Español</a>
 </p>
 
-![Cedar comparison in the native Windows desktop](docs/images/compare-en.png)
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/compare-en.png">
+  <img src="docs/images/compare-en.gif" alt="Cedar demo. Reversing the comparison changes disk usage from +25% to −20%. The newer version uses 10% more idle RAM, with a median of 88 MiB across three trials.">
+</picture>
 
 The demo compares two versions of Cedar and shows what each leaves behind after uninstall. Open a row to inspect individual trials. Use Studio to review which changes belong in a deployment package.
 

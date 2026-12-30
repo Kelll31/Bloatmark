@@ -60,6 +60,7 @@ fn safe(name: &str) -> Result {
 // template. Enforce this on the bytes sent to the writer, including when a
 // developer accidentally saves a populated Windows answer file in its place.
 const LAB_TEMPLATE: &str = "tools/hyperv/src/answer.xml";
+const README_DEMO: &str = "docs/images/compare-en.gif";
 
 fn reviewed_template(data: &[u8]) -> bool {
     const SHA256: &str = "92eceb9301b881d0e4c76717c3f608a40b15e65713fcea6efb6464217671b5e7";
@@ -219,6 +220,20 @@ const GUIDE_SAMPLES: &[(&str, &str)] = &[
 
 fn guide(src: &Path, dst: &Path, in_docs: bool) -> Result {
     let mut text = fs::read_to_string(src)?;
+    // The live counters each occupy one line in the repository headers.
+    if !in_docs
+        && matches!(
+            src.file_name().and_then(|name| name.to_str()),
+            Some("README.md" | "README.ru.md" | "README.es.md")
+        )
+    {
+        const STATS: &str =
+            r#"src="https://raw.githubusercontent.com/Kelll31/Bloatmark/readme-stats/"#;
+        text = text
+            .split_inclusive('\n')
+            .filter(|line| !line.contains(STATS))
+            .collect();
+    }
     let (from, to) = if in_docs {
         ("../", "examples/")
     } else {
@@ -456,12 +471,13 @@ pub(super) fn build(bin_dir: &Path, out: &Path) -> Result {
         bloatmark_puff::demo_svg(),
     )?;
     for path in files(&root().join("docs"))? {
+        let from = Path::new("docs").join(&path);
         if path.ends_with(".md")
             || path.ends_with(".png")
+            || from == Path::new(README_DEMO)
             || path.ends_with(".svg")
             || path.ends_with(".yml")
         {
-            let from = Path::new("docs").join(&path);
             let dst = dir.join(&from);
             if let Some(parent) = dst.parent() {
                 fs::create_dir_all(parent)?;
@@ -544,6 +560,7 @@ pub(super) fn source(out: &Path) -> Result {
             .unwrap_or("");
         if !(matches!(name.as_str(), ".gitattributes" | ".gitignore" | "LICENSE")
             || name == LAB_TEMPLATE
+            || name == README_DEMO
             || matches!(
                 folder,
                 "" | ".cargo"
@@ -689,6 +706,29 @@ mod tests {
         assert!(link(&base, &page, "start.html#missing").is_err());
         assert!(link(&base, &page, "#missing").is_err());
         assert!(link(&base, &page, "https://invalid.invalid/").is_err());
+    }
+    #[test]
+    fn portable_readmes_keep_local_media_and_skip_only_live_counters() {
+        let temp = tempfile::tempdir().unwrap();
+        let dst = temp.path().join("portable.md");
+        let before = "<img src=\"docs/readme/team.svg\">\n";
+        let after = "<img src=\"docs/images/compare-en.gif\">\n[GitHub](https://github.com/)\n";
+        let counters = concat!(
+            "<img src=\"https://raw.githubusercontent.com/Kelll31/Bloatmark/readme-stats/downloads-en.svg\">\n",
+            "<img src=\"https://raw.githubusercontent.com/Kelll31/Bloatmark/readme-stats/stars-en.svg\">\n",
+        );
+        let input = format!("{before}{counters}{after}");
+        for name in ["README.md", "README.ru.md", "README.es.md"] {
+            let src = temp.path().join(name);
+            fs::write(&src, &input).unwrap();
+            guide(&src, &dst, false).unwrap();
+            assert_eq!(
+                fs::read_to_string(&dst).unwrap(),
+                format!("{before}{after}")
+            );
+            guide(&src, &dst, true).unwrap();
+            assert_eq!(fs::read_to_string(&dst).unwrap(), input);
+        }
     }
     #[test]
     fn guide_links_check_files_and_directories_without_following_external_urls() {

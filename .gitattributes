@@ -2,6 +2,7 @@
 * text=auto eol=lf
 *.ttf binary
 *.png binary
+*.gif binary
 *.ico binary
 # Preserve upstream kit and font notices byte for byte.
 assets/fonts/*-OFL.txt -text

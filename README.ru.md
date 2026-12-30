@@ -21,6 +21,9 @@
   <a href="https://github.com/Kelll31/Bloatmark/releases/download/v0.1.0-alpha.1/SHA256SUMS"><img src="docs/readme/sha256.svg" alt="Скачать контрольные суммы SHA-256"></a>
   <a href="docs/STATUS.md"><img src="docs/readme/status-ru.svg" alt="Статус проекта"></a>
   <a href="LICENSE"><img src="docs/readme/license.svg" alt="Лицензия MIT"></a>
+  <a href="https://github.com/Kelll31/Bloatmark/releases"><img src="https://raw.githubusercontent.com/Kelll31/Bloatmark/readme-stats/downloads-ru.svg" alt="Скачивания ZIP для Windows x64 за все выпуски"></a>
+  <a href="https://github.com/Kelll31/Bloatmark/stargazers"><img src="https://raw.githubusercontent.com/Kelll31/Bloatmark/readme-stats/stars-ru.svg" alt="Звёзды на GitHub"></a>
+  <a href="https://github.com/Kelll31/Bloatmark/graphs/contributors"><img src="docs/readme/team.svg" alt="Bloatmark Team · Участники проекта"></a>
 </p>
 
 <p align="center">
