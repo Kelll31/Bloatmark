@@ -1,0 +1,71 @@
+# Bloatmark
+
+[Русский](README.ru.md) · [Español](README.es.md) · [Method](docs/METHOD.md) · [Status](docs/STATUS.md) · [Contributing](CONTRIBUTING.md)
+
+Compare the disk space, memory, startup cost and leftovers of two Windows application releases. Open a row to inspect the trials behind it. Use Studio to review which changes belong in a deployment package.
+
+[Download Windows x64 · 0.1.0-alpha.1](https://github.com/Kelll31/Bloatmark/releases/download/v0.1.0-alpha.1/Bloatmark-0.1.0-alpha.1-windows-x64.zip) · [Release notes](https://github.com/Kelll31/Bloatmark/releases/tag/v0.1.0-alpha.1) · [SHA-256](https://github.com/Kelll31/Bloatmark/releases/download/v0.1.0-alpha.1/SHA256SUMS)
+
+![Cedar comparison in the native Windows desktop](docs/images/compare-en.png)
+
+### Try the portable build
+
+This portable alpha for Windows x64 includes executables without Authenticode signatures. Check the ZIP’s SHA-256 against `SHA256SUMS`, then extract it into a writable folder.
+
+Open **bloatmark.exe** and choose **Open demo**. Select Cedar 1.1.0, open **Compare** and press **X** to switch the baseline. Open **bloatmark-studio.exe** for the separate 14-entry plan exercise. Both applications work offline. **START.html** also links to the prebuilt report, catalog and recognition gallery.
+
+| Cedar DEMO | 1.0.0 | 1.1.0 | Change |
+| --- | ---: | ---: | ---: |
+| Installed allocation | 100 MiB | 125 MiB | +25% |
+| Private working set | 80 MiB | 88 MiB | +10% |
+| Private commit | 120 MiB | 144 MiB | +20% |
+| Startup entries | 0 | 1 | +1 |
+| Program files after removal | 0 MiB | 3 MiB | +3 MiB |
+| Retained user data | 2 MiB | 2 MiB | 0 |
+
+All six rows are synthetic. Reversing the disk comparison gives −20%. The newer version's three resident samples are 87, 88 and 89 MiB. Neither version has after-close observations. A dash means unavailable.
+
+### From source
+
+Install rustup, MSVC Build Tools and a Windows SDK. The workspace pins Rust in `rust-toolchain.toml`. The first build needs registry access or a populated Cargo cache. Run the entire offline example without building the desktop.
+
+```console
+cargo run --locked --no-default-features -- demo --out out/demo
+```
+
+Open `out/demo/index.html` from disk. Each export requires a new directory. The supplied plan has three entries and one undecided preset. Even after review it has no installable payload.
+
+```console
+cargo run --locked
+cargo run --locked -- studio open out/demo/plan.json
+cargo run --locked -- compare out/demo/v1.json out/demo/v2.json --json
+cargo run --locked -- budget check --base out/demo/v1.json --candidate out/demo/v2.json --rules budgets.toml --json
+cargo run --locked -- plan lint out/demo/plan.json --json
+cargo run --locked -- index build --out out/site
+```
+
+The example budget intentionally exits **5** for disk and startup. Lint exits **6** while the plan is blocked. Run `cargo run --release --locked -- lab self-profile --screen report --seconds 5 --out out/self` to measure the desktop's own process on Windows.
+
+### A desktop for reviewing evidence
+
+![Cedar plan in Studio](docs/images/studio-en.png)
+
+The Rust desktop uses Iced with tiny-skia by default. Build with `cargo build --release --locked -p bloatmark --features gpu` for the optional hardware renderer. The same typed calculations power the CLI, native views and static HTML. The desktop and offline pages use a horizontal workspace. English, Russian and Spanish are bundled.
+
+1. Check the [support matrix](docs/SUPPORT.md) and run `bloatmark doctor --json`. A local demo or self-profile needs no VM.
+2. See [the Windows lab guide](docs/LAB.md) for controlled measurements. This alpha runs only the bundled Cedar test recipes in dedicated Hyper-V guests. The lab does not yet support testing other applications.
+3. For an owned portable payload, read [packaging](docs/PACKAGING.md) and [Studio](docs/STUDIO.md). Package creation and lifecycle verification are separate operations. Test installation, repair, upgrade and removal separately for each MSI. Record its SHA-256 with the results.
+
+### Contribute
+
+![Bloatmark Navigator](community/levels/navigator.svg)
+
+Send a correction, translation, test, idea or Rust change. [Recognition](docs/RECOGNITION.md) covers five merge milestones, credited ideas and twelve contribution tracks. English badges and cards include profile README Markdown. The offline preview uses fictional people. Publishing earned profiles requires a public repository and maintainer opt-in.
+
+[CLI and data](docs/DATA.md) · [Catalog](docs/CATALOG-UI.md) · [Offline exports](docs/WEB.md) · [Architecture](docs/ARCHITECTURE.md) · [Performance](docs/PERFORMANCE.md) · [Design](docs/DESIGN.md) · [Security](SECURITY.md)
+
+Bloatmark’s source code and original artwork are licensed under [MIT](LICENSE). Kelll31 created the pufferfish SVG. Keep the copyright and permission notices with copies. Do not present a fork as an official Bloatmark release.
+
+Bundled fonts retain their OFL licenses. Other third-party components retain their own terms. [Artwork and third-party credits](docs/LICENSING.md)
+
+To remove the tools, close the windows and remove the extracted directory after preserving any evidence, plans, databases and project objects you need. Preferences are stored under `%LOCALAPPDATA%\Bloatmark`. Guest enrollment and installed applications have separate lifecycles.

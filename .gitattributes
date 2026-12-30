@@ -1,0 +1,8 @@
+# The source bundle, design kit and reviewed Windows Setup template use LF.
+* text=auto eol=lf
+*.ttf binary
+*.png binary
+*.ico binary
+# Preserve upstream kit and font notices byte for byte.
+assets/fonts/*-OFL.txt -text
+design/reference/** -text

@@ -1,0 +1,77 @@
+{
+  "schema_version": 1,
+  "kind": "synthetic",
+  "app_id": "demo.cedar",
+  "version": "1.1.0",
+  "artifact_sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+  "environment": {
+    "os_build": "win11-fixture-01",
+    "arch": "x64",
+    "image_sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+    "lab_profile": "vm-fixture-v1",
+    "scenario_id": "idle-closedoc-v1",
+    "method_id": "lab-v1",
+    "collector_version": "0.1.0",
+    "install_scope": "machine",
+    "channel": "offline-exe"
+  },
+  "runs": [
+    {
+      "run_id": "run-v2-1",
+      "baseline_id": "control-v2-1",
+      "status": "complete",
+      "metrics": {
+        "download_bytes": 47185920,
+        "installed_allocated_bytes": 130023424,
+        "first_launch_ms": 880,
+        "idle_private_commit_bytes": 149946368,
+        "idle_private_ws_bytes": 91226112,
+        "idle_cpu_bp": 34,
+        "services_added": 0,
+        "autoruns_added": 1,
+        "residual_program_bytes": 3145728,
+        "residual_user_bytes": 2097152,
+        "residual_unclassified_bytes": 0
+      },
+      "issues": []
+    },
+    {
+      "run_id": "run-v2-2",
+      "baseline_id": "control-v2-2",
+      "status": "complete",
+      "metrics": {
+        "download_bytes": 47185920,
+        "installed_allocated_bytes": 131072000,
+        "first_launch_ms": 900,
+        "idle_private_commit_bytes": 150994944,
+        "idle_private_ws_bytes": 92274688,
+        "idle_cpu_bp": 35,
+        "services_added": 0,
+        "autoruns_added": 1,
+        "residual_program_bytes": 3145728,
+        "residual_user_bytes": 2097152,
+        "residual_unclassified_bytes": 0
+      },
+      "issues": []
+    },
+    {
+      "run_id": "run-v2-3",
+      "baseline_id": "control-v2-3",
+      "status": "complete",
+      "metrics": {
+        "download_bytes": 47185920,
+        "installed_allocated_bytes": 132120576,
+        "first_launch_ms": 920,
+        "idle_private_commit_bytes": 152043520,
+        "idle_private_ws_bytes": 93323264,
+        "idle_cpu_bp": 36,
+        "services_added": 0,
+        "autoruns_added": 1,
+        "residual_program_bytes": 3145728,
+        "residual_user_bytes": 2097152,
+        "residual_unclassified_bytes": 0
+      },
+      "issues": []
+    }
+  ]
+}

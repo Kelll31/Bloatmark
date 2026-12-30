@@ -1,0 +1,21 @@
+[package]
+name = "xtask"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+bloatmark-core.workspace = true
+bloatmark-i18n.workspace = true
+bloatmark-studio.workspace = true
+bloatmark-puff.workspace = true
+image = { version = "0.25", default-features = false, features = ["png"] }
+clap.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tempfile.workspace = true
+base64 = "0.22"
+zip = { version = "9.10", default-features = false, features = ["deflate-flate2"] }

@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="324" height="38" viewBox="0 0 324 38" role="img" aria-labelledby="award">
+<title id="award">Bloatmark · Diver · 3+</title>
+<rect width="324" height="38" rx="9" fill="#091820"/>
+<g font-family="Segoe UI,DejaVu Sans,Arial,sans-serif" fill="#fff6e3"><svg x="7" y="3" width="32" height="32" viewBox="-116 -112 232 232" aria-hidden="true"><g transform="translate(17.5 0)" fill="#ffcf47">
+ <path transform="translate(-81.25 0) rotate(0)" d="M6 -5 L-36 -23 q-6 -2 -6 5 v36 q0 7 6 5 L6 5Z"/>
+ <path transform="translate(-37.29606159861672 -65.48073761339796) rotate(-115)" d="M-6 -12 L11.681818181818182 -2 Q15.681818181818182 0 11.681818181818182 2 L-6 12Z"/><path transform="translate(44.12500000000001 -62.57033542342569) rotate(-60)" d="M-6 -12 L11.681818181818182 -2 Q15.681818181818182 0 11.681818181818182 2 L-6 12Z"/><path transform="translate(44.12500000000001 62.57033542342569) rotate(60)" d="M-6 -12 L11.681818181818182 -2 Q15.681818181818182 0 11.681818181818182 2 L-6 12Z"/><path transform="translate(5.403754001237696e-15 72.25) rotate(90)" d="M-6 -12 L11.681818181818182 -2 Q15.681818181818182 0 11.681818181818182 2 L-6 12Z"/><path transform="translate(-44.12499999999998 62.570335423425696) rotate(120)" d="M-6 -12 L11.681818181818182 -2 Q15.681818181818182 0 11.681818181818182 2 L-6 12Z"/><ellipse rx="88.25" ry="72.25"/>
+ <g stroke="#091820" stroke-width="6" stroke-linecap="round" fill="none">
+ <path d="M-12.355 -20.952499999999997 Q-31.855 0 -12.355 20.952499999999997"/>
+ <path d="M61.10000000000001 -1.4449999999999992 q9.5 -2.5 19 0"/></g>
+ <ellipse cx="48.5375" cy="-23.8425" rx="9" ry="9" fill="#091820"/>
+ <path fill="#091820" transform="translate(16.5375 -44.8425) scale(0)" d="M0 -12 Q-16 9 0 10 Q16 9 0 -12Z"/></g></svg>
+<text x="46" y="24" font-weight="700" font-size="14">Bloatmark</text>
+<path d="M142 10v18" stroke="#41525b"/>
+<text x="154" y="24" fill="#90cdfb" font-size="13" font-weight="600">Diver</text>
+<text x="312" y="24" text-anchor="end" fill="#c3d6db" font-size="11">3+</text></g>
+</svg>

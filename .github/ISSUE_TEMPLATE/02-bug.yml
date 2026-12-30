@@ -1,0 +1,44 @@
+name: "Reproducible bug · Ошибка · Error"
+description: "Describe a failure using synthetic data and a minimal set of steps."
+body:
+  - type: markdown
+    attributes:
+      value: |
+        English, русский и español are welcome. Text only, please.
+        Leave out installers, screenshots of private data, logs, traces and secret values.
+        Report vulnerabilities privately as described in SECURITY.md.
+  - type: input
+    id: build
+    attributes:
+      label: "Version and platform"
+      description: "Use the Bloatmark version, interface language and Windows build. Omit machine identifiers."
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: "Steps"
+      description: "Prefer an example starting from bloatmark demo. Replace private paths with placeholders."
+    validations:
+      required: true
+  - type: textarea
+    id: observed
+    attributes:
+      label: "Observed and expected behavior"
+      description: "Include a short exit code or anonymized message and specify what should have happened."
+    validations:
+      required: true
+  - type: textarea
+    id: check
+    attributes:
+      label: "Regression check"
+      description: "How can someone tell the bug is fixed?"
+    validations:
+      required: true
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Ready to share
+      options:
+        - label: I checked this report for private data and included no attachments.
+          required: true

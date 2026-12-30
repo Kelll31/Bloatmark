@@ -1,0 +1,36 @@
+{
+  "schema_version": 1,
+  "kind": "synthetic",
+  "app_id": "demo.cedar",
+  "version": "1.1.0",
+  "source_sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+  "arch": "x64",
+  "scope": "machine",
+  "upgrade_code": "41217496-E434-47C3-A492-9C3DA70A05D2",
+  "entries": [
+    {
+      "evidence_id": "f01",
+      "kind": "file",
+      "decision": "include",
+      "reason": "app_payload",
+      "source_ref": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "target": "app/Cedar.exe"
+    },
+    {
+      "evidence_id": "f02",
+      "kind": "user_data",
+      "decision": "exclude",
+      "reason": "sensitive",
+      "source_ref": null,
+      "target": "profile/history.db"
+    },
+    {
+      "evidence_id": "f03",
+      "kind": "file",
+      "decision": "review",
+      "reason": "pending",
+      "source_ref": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "target": "app/preset.json"
+    }
+  ]
+}

@@ -1,0 +1,22 @@
+schema_version = 1
+
+# Strictly greater than BOTH thresholds when max_percent is specified.
+[[rules]]
+metric = "autoruns_added"
+max_delta = 0
+zero_base = "fail"
+missing = "fail"
+
+[[rules]]
+metric = "installed_allocated_bytes"
+max_delta = 20971520
+max_percent = 10
+zero_base = "fail"
+missing = "fail"
+
+[[rules]]
+metric = "idle_private_ws_bytes"
+max_delta = 16777216
+max_percent = 15
+zero_base = "warn"
+missing = "fail"

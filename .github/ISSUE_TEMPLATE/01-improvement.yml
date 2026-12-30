@@ -1,0 +1,57 @@
+name: "Suggest a change · Предложение · Propuesta"
+description: "Share an idea, a usability problem or a good first issue."
+body:
+  - type: markdown
+    attributes:
+      value: |
+        English, русский и español are welcome. Text only, please.
+        Leave out installers, screenshots of private data, logs, traces and secret values.
+        Report vulnerabilities privately as described in SECURITY.md.
+  - type: dropdown
+    id: area
+    attributes:
+      label: "Area"
+      description: "Which part of Bloatmark would change?"
+      options:
+        - "Index"
+        - "Reports"
+        - "Studio"
+        - "CLI"
+        - "Lab"
+        - "Packaging"
+        - "Documentation"
+        - "Contribution tools"
+        - "Other"
+    validations:
+      required: true
+  - type: textarea
+    id: goal
+    attributes:
+      label: "What are you trying to do?"
+      description: "Describe one real task and the obstacle."
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: "What would count as fixed?"
+      description: "Describe a visible outcome, quick check or reproducible example."
+    validations:
+      required: true
+  - type: dropdown
+    id: credit
+    attributes:
+      label: "Credit if the idea is implemented"
+      description: "Maintainers confirm the public account ID separately."
+      options:
+        - "I would like project credit"
+        - "Please omit me"
+    validations:
+      required: true
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Ready to share
+      options:
+        - label: I checked this report for private data and included no attachments.
+          required: true

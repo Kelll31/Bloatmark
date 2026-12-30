@@ -1,0 +1,142 @@
+name: Bloatmark checks
+on:
+  pull_request:
+  push:
+    branches-ignore: [recognition]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  intake:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out the trusted base
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ github.event.pull_request.base.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Fetch the exact public candidate as objects only
+        if: github.event_name == 'pull_request'
+        run: git fetch --no-tags --no-recurse-submodules origin ${{ github.event.pull_request.head.sha }}
+      - name: Screen files using only the base revision
+        if: github.event_name == 'pull_request'
+        run: cargo run --locked -p bloatmark-community -- screen --merge-base --base ${{ github.event.pull_request.base.sha }} --head ${{ github.event.pull_request.head.sha }}
+      - name: Record a direct push
+        if: github.event_name != 'pull_request'
+        run: git rev-parse --verify HEAD
+
+  portable:
+    needs: intake
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - run: cargo fmt --all -- --check
+      - run: cargo test --locked -p bloatmark-i18n -p bloatmark-community -p bloatmark-core -p bloatmark-storage -p bloatmark-puff
+      - run: cargo test --locked -p bloatmark --no-default-features --bins
+      - run: cargo run --locked -p bloatmark-community -- translations
+      - run: cargo run --locked -p bloatmark-community -- preview --out out/preview
+      - run: cargo test --locked -p bloatmark-lab --lib config::tests::contributed_recipes -- --nocapture
+
+  dependencies:
+    needs: intake
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - run: cargo install cargo-deny --version 0.22.3 --locked
+      - run: cargo deny --all-features --locked check --hide-inclusion-graph
+
+  windows:
+    needs: intake
+    runs-on: windows-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+      - run: cargo test --workspace --all-features --locked
+      - run: cargo clippy --locked -p bloatmark --no-default-features --all-targets -- -D warnings
+      - name: Build and check the independent command-line executable
+        run: cargo build --release --locked -p bloatmark --no-default-features
+      - run: ./target/release/bloatmark.exe --help
+      - name: Build the native desktop and offline tools
+        run: cargo build --release --locked -p bloatmark -p bloatmark-studio -p bloatmark-community -p xtask --bins
+      - run: ./target/release/xtask.exe gui-preview --scenario all --theme both --locale ru --out out/desktop
+      - run: ./target/release/xtask.exe gui-preview --scenario all --theme both --locale ru --reference out/desktop --out target/repeat
+      - run: ./target/release/xtask.exe gui-preview --scenario variants --width 1366 --height 768 --locale es --out out/dialogs
+      - name: Exercise guest-file import with isolated fixtures
+        run: cargo test --locked -p bloatmark-lab --lib write_test_fixtures -- --ignored
+      - run: cargo test --locked -p bloatmark --test user_path -- --ignored
+      - run: cargo run --locked -- demo --out out/demo
+      - run: cargo run --locked -p bloatmark --example ci_summary
+      - name: Lab skipped on hosted workers. No enrolled disposable guests.
+        run: cargo run --locked -- lab plan recipes/cedar-v1.toml --lab labs/win11.toml --repeat 3 --json
+      - name: Save synthetic reports only on the default branch
+        if: github.event_name == 'push' && github.ref_name == github.event.repository.default_branch
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: synthetic-cedar
+          if-no-files-found: error
+          retention-days: 7
+          path: |
+            out/demo/*.html
+            out/demo/comparison.json
+            out/demo/comparison*.svg
+            out/demo/plan*.json
+            out/demo/fonts/
+            out/desktop/
+            out/dialogs/
+      - name: Assemble portable and source archives from the reviewed checkout
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: ./target/release/xtask.exe dist --bin-dir target/release --out out/dist
+      - name: Keep the three release assets for manual publication
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bloatmark-release
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+          path: |
+            out/dist/*.zip
+            out/dist/SHA256SUMS
+
+  provenance:
+    if: >-
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/main' &&
+      github.repository == 'Kelll31/Bloatmark' &&
+      github.event.repository.private == false
+    needs: [portable, dependencies, windows]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - name: Download the Windows job's release assets without executing them
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: bloatmark-release
+          path: dist
+      - name: Attest the archived files and checksum list
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: |
+            dist/*.zip
+            dist/SHA256SUMS

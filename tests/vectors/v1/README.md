@@ -1,0 +1,1 @@
+The two JSON Schemas, reference SQL and three example documents are unmodified data from Bloatmark-Starter.zip. The reference SQL is for conformance tests only. Rust tests implement the independent acceptance checks. No installer bytes or actual measurements are present.

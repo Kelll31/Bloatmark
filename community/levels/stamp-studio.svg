@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="276" height="38" viewBox="0 0 276 38" role="img" aria-labelledby="award">
+<title id="award">Bloatmark · Interface</title>
+<rect width="276" height="38" rx="9" fill="#091820"/>
+<g font-family="Segoe UI,DejaVu Sans,Arial,sans-serif" fill="#fff6e3">
+    <path d="M2 4h20v16H2ZM2 9h20M8 9v11" transform="translate(9 7)" fill="none" stroke="#ffcf47" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="43" y="24" font-size="13" font-weight="600">Interface</text>
+    <text x="264" y="23" text-anchor="end" fill="#88dfcc" font-size="12" font-weight="600">Bloatmark</text></g>
+</svg>

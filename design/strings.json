@@ -1,0 +1,15 @@
+{
+ "nav.index":["Index","Каталог"],"nav.compare":["Compare","Сравнение"],"nav.lab":["Lab","Лаборатория"],"nav.studio":["Studio","Студия"],
+ "demo":["DEMO","DEMO"],"index.search":["Find an application","Найти приложение"],"index.empty":["No measurements for this profile yet","Для этого стенда пока нет замеров"],
+ "index.noMatch":["No matches","Ничего не найдено"],"index.openDemo":["Open demo","Открыть демо"],"index.reset":["Clear filters","Сбросить фильтры"],
+ "phase.download":["Download","Загрузка"],"phase.install":["Install","Установка"],"phase.running":["Running","Работа"],"phase.closed":["Closed","Закрытие"],"phase.uninstall":["Uninstall","Удаление"],
+ "metric.physical":["Private working set","Частная физическая память"],"metric.commit":["Private commit","Частная выделенная память"],"metric.disk":["Allocated disk space","Занято на диске"],
+ "metric.left":["Program files left after removal","Остатки программы после удаления"],"metric.user":["User data","Данные пользователя"],"metric.other":["Unclassified","Не определено"],
+ "metric.missing":["Not measured","Не измерено"],"metric.noSamples":["No samples","Нет отсчётов"],"metric.noProcesses":["No process breakdown","Нет разбивки по процессам"],
+ "report.export":["Export report","Экспорт отчёта"],"compare.swap":["Swap releases","Поменять версии местами"],"compare.incompatible":["Different measurement conditions","Условия измерения различаются"],
+ "compare.added":["New","Появилось"],"compare.unchanged":["Unchanged","Без изменений"],"lab.runDemo":["Run demo","Запустить демо"],"lab.cancel":["Cancel","Отменить"],
+ "lab.stopping":["Cancelling","Отменяем запуск"],"lab.diagnostics":["Diagnostics","Диагностика"],"studio.changes":["Changes","Изменения"],"studio.inspector":["Inspector","Инспектор"],
+ "studio.include":["Include","Включить"],"studio.exclude":["Exclude","Исключить"],"studio.review":["Review","Проверить"],"studio.export":["Export plan","Экспорт плана"],
+ "studio.build":["Build MSI","Собрать MSI"],"studio.demoBlocked":["MSI builds are unavailable in demo mode","В демо сборка MSI недоступна"],
+ "theme.toggle":["Change theme","Сменить тему"],"action.close":["Close","Закрыть"],"action.retry":["Retry","Повторить"]
+}

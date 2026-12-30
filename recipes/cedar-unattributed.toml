@@ -1,0 +1,11 @@
+# Binary SHA-256 is pinned independently by the operator in the private enrollment.
+schema_version = 1
+app_id = "lab.cedar"
+version = "1.1.0"
+publisher = "Bloatmark Lab"
+artifact_id = "cedar-v2"
+scenario = "unattributed"
+readiness = "cedar-save-enabled-v1"
+install_scope = "user"
+channel = "offline-exe"
+max_retries = 0

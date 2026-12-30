@@ -1,0 +1,61 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+default-members = ["crates/cli"]
+
+[workspace.package]
+version = "0.1.0-alpha.1"
+edition = "2024"
+rust-version = "1.101"
+license = "MIT"
+publish = false
+
+[workspace.dependencies]
+bloatmark-puff = { version = "0.1.0-alpha.1", path = "crates/puff" }
+bloatmark-community = { version = "0.1.0-alpha.1", path = "crates/community" }
+bloatmark-i18n = { version = "0.1.0-alpha.1", path = "crates/i18n" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.11"
+thiserror = "2"
+windows-sys = "0.61"
+toml = "1"
+clap = { version = "4", features = ["derive"] }
+tempfile = "3"
+time = { version = "0.3", features = ["formatting", "parsing", "serde"] }
+rusqlite = { version = "0.44", features = ["bundled"] }
+bloatmark-core = { version = "0.1.0-alpha.1", path = "crates/core" }
+bloatmark-storage = { version = "0.1.0-alpha.1", path = "crates/storage" }
+bloatmark-packaging = { version = "0.1.0-alpha.1", path = "crates/packaging" }
+bloatmark-lab = { version = "0.1.0-alpha.1", path = "crates/lab" }
+bloatmark-studio = { version = "0.1.0-alpha.1", path = "crates/studio" }
+
+[profile.dev]
+debug = 1
+
+[profile.release]
+opt-level = "s"
+lto = "thin"
+codegen-units = 1
+strip = true
+# Avoid embedding absolute development paths in panic locations and symbols.
+trim-paths = "all"
+
+# Keep the raster and glyph inner loops optimized at native frame rates.
+[profile.release.package.tiny-skia]
+opt-level = 3
+
+[profile.release.package.tiny-skia-path]
+opt-level = 3
+
+[profile.release.package.iced_tiny_skia]
+opt-level = 3
+
+[profile.release.package.swash]
+opt-level = 3
+
+[profile.release.package.resvg]
+opt-level = 3
+
+[profile.release.package.cosmic-text]
+opt-level = 3

@@ -1,0 +1,17 @@
+{
+  "version": "1.1",
+  "themes": ["dark","light"],
+  "languages": ["en","ru"],
+  "screens": ["Index","Report","Compare","Lab","Studio"],
+  "matrix": [
+    {"css":[1440,900],"screens":"all","purpose":"desktop baseline"},
+    {"css":[1093,614],"physical":[1366,768],"osScale":1.25,"screens":"all","purpose":"approximate window, inspect actual client viewport"},
+    {"css":[1280,720],"physical":[1920,1080],"osScale":1.5,"screens":"all","purpose":"compact desktop"},
+    {"css":[390,844],"screens":["Index","Report","Compare"],"purpose":"mobile public UI"}
+  ],
+  "boundariesCss":[390,410,411,740,741,920,921,1100,1101],
+  "screenshot":{"animations":"off","time":"frozen","fonts":"ready","geometryToleranceCssPx":2,"reference":"reference/Bloatmark-Puff.html","data":"visual demo only"},
+  "cases":[
+    ["P01","Report","offline-no-script"],["P02","Compare","swap"],["P03","Compare","method-mismatch"],["P04","Report","insufficient-samples"],["P05","Report","ram-boundaries"],["P06","Studio","review-f03"],["P07","Studio","keyboard-focus"],["P08","Index","i18n-theme-reduced-motion"],["P09","Lab","unavailable-cancel"],["P10","Index","escape-and-redact"]
+  ]
+}

@@ -1,0 +1,157 @@
+{
+  "version": "1.2",
+  "themes": [
+    "dark",
+    "light"
+  ],
+  "languages": [
+    "en",
+    "ru",
+    "es"
+  ],
+  "screens": [
+    "Index",
+    "Report",
+    "Compare",
+    "Lab",
+    "Studio"
+  ],
+  "matrix": [
+    {
+      "css": [
+        1440,
+        900
+      ],
+      "screens": "all",
+      "purpose": "desktop baseline"
+    },
+    {
+      "css": [
+        1103,
+        620
+      ],
+      "physical": [
+        1366,
+        768
+      ],
+      "osScale": 1.25,
+      "screens": "all",
+      "purpose": "high DPI desk fitted to the minimum height"
+    },
+    {
+      "css": [
+        1280,
+        720
+      ],
+      "physical": [
+        1920,
+        1080
+      ],
+      "osScale": 1.5,
+      "screens": "all",
+      "purpose": "compact desktop"
+    },
+    {
+      "css": [
+        1060,
+        620
+      ],
+      "screens": "all",
+      "purpose": "minimum horizontal workspace"
+    }
+  ],
+  "boundariesCss": [
+    1060,
+    1239,
+    1240,
+    1241,
+    1366,
+    1440,
+    1920,
+    1968
+  ],
+  "screenshot": {
+    "animations": "off",
+    "time": "frozen",
+    "fonts": "ready",
+    "geometryToleranceCssPx": 2,
+    "reference": "Desktop 1.2 · cargo xtask gui-preview --reference",
+    "data": "Cedar v1 synthetic vectors"
+  },
+  "cases": [
+    [
+      "P01",
+      "Report",
+      "offline-no-script"
+    ],
+    [
+      "P02",
+      "Compare",
+      "swap"
+    ],
+    [
+      "P03",
+      "Compare",
+      "method-mismatch"
+    ],
+    [
+      "P04",
+      "Report",
+      "insufficient-samples"
+    ],
+    [
+      "P05",
+      "Report",
+      "ram-boundaries"
+    ],
+    [
+      "P06",
+      "Studio",
+      "review-f03"
+    ],
+    [
+      "P07",
+      "Studio",
+      "keyboard-focus"
+    ],
+    [
+      "P08",
+      "Index",
+      "i18n-theme-reduced-motion"
+    ],
+    [
+      "P09",
+      "Lab",
+      "unavailable-cancel"
+    ],
+    [
+      "P10",
+      "Index",
+      "escape-and-redact"
+    ]
+  ],
+  "physicalPixels": [
+    [
+      1440,
+      900
+    ],
+    [
+      1366,
+      768
+    ],
+    [
+      1920,
+      1080
+    ],
+    [
+      2560,
+      1440
+    ]
+  ],
+  "osScales": [
+    1,
+    1.25,
+    1.5,
+    2
+  ]
+}

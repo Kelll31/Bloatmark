@@ -1,0 +1,122 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "kind",
+    "app_id",
+    "version",
+    "arch",
+    "scope",
+    "source_sha256",
+    "upgrade_code",
+    "entries"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "kind": {
+      "const": "synthetic"
+    },
+    "app_id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9._-]{1,63}$",
+      "maxLength": 96
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^[0-9]+[.][0-9]+[.][0-9]+$",
+      "maxLength": 96
+    },
+    "arch": {
+      "enum": [
+        "x64",
+        "arm64",
+        "x86"
+      ]
+    },
+    "scope": {
+      "const": "machine"
+    },
+    "source_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "maxLength": 96
+    },
+    "upgrade_code": {
+      "type": "string",
+      "pattern": "^[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}$",
+      "maxLength": 96
+    },
+    "entries": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "evidence_id",
+          "kind",
+          "decision",
+          "reason",
+          "source_ref",
+          "target"
+        ],
+        "properties": {
+          "evidence_id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9._-]{1,63}$",
+            "maxLength": 96
+          },
+          "kind": {
+            "enum": [
+              "file",
+              "registry",
+              "shortcut",
+              "service",
+              "driver",
+              "user_data"
+            ]
+          },
+          "decision": {
+            "enum": [
+              "include",
+              "exclude",
+              "review"
+            ]
+          },
+          "reason": {
+            "enum": [
+              "app_payload",
+              "system_noise",
+              "sensitive",
+              "not_supported",
+              "pending"
+            ]
+          },
+          "source_ref": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$",
+                "maxLength": 96
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "target": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9_./-]{1,95}$",
+            "maxLength": 96
+          }
+        },
+        "additionalProperties": false
+      },
+      "minItems": 1,
+      "maxItems": 256,
+      "uniqueItems": true
+    }
+  },
+  "additionalProperties": false
+}

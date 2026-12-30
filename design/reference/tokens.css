@@ -1,0 +1,40 @@
+:root {
+  --ink: #091820;
+  --cream: #fff6e3;
+  --sun: #ffcf47;
+  --bg: #091820;
+  --text: #fff6e3;
+  --muted: #a3b6bd;
+  --line: #263c44;
+  --edge: #425960;
+  --raised: #10242c;
+  --bar: #203941;
+  --gold: #ffcf47;
+  --sea: #72d7c3;
+  --selected: #302d20;
+  --coral: #ff987c;
+  --mono: Numbers, UI, monospace;
+  --display: PuffTitle, PuffRU, Georgia, serif;
+  --pad: clamp(22px,5vw,86px);
+  --focus: var(--sea);
+  --control: #718b94;
+  color-scheme: dark;
+}
+body.light, [data-theme="light"] {
+  --bg: #fff8e9;
+  --text: #091820;
+  --muted: #51636a;
+  --line: #ddd7c8;
+  --edge: #adae9e;
+  --raised: #f7efdc;
+  --bar: #e5dfcf;
+  --gold: #865200;
+  --sea: #086d63;
+  --selected: #ffedb4;
+  --coral: #a93e27;
+  --control: #746e63;
+  color-scheme: light;
+}
+:lang(ru) { --display: PuffRU, Georgia, serif; }
+@media (max-width:1100px){:root{--pad:26px}}
+@media (max-width:740px){:root{--pad:18px}}

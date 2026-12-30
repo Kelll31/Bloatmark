@@ -1,0 +1,44 @@
+name: "Repeat a measurement · Повтор опыта · Réplica"
+description: "Compare two public observations on explicitly described lab profiles."
+body:
+  - type: markdown
+    attributes:
+      value: |
+        English, русский и español are welcome. Text only, please.
+        Leave out installers, screenshots of private data, logs, traces and secret values.
+        Report vulnerabilities privately as described in SECURITY.md.
+  - type: textarea
+    id: id
+    attributes:
+      label: "Public result IDs"
+      description: "Use artifact hashes and public IDs only. Never include a VM identity or raw evidence."
+    validations:
+      required: true
+  - type: textarea
+    id: profile
+    attributes:
+      label: "Profile and method"
+      description: "List the lab profile, OS build, allocated resources, method, collector version and scenario."
+    validations:
+      required: true
+  - type: textarea
+    id: trials
+    attributes:
+      label: "Evidence summary"
+      description: "Give pair counts, coverage, failure counts, original units, ranges and medians."
+    validations:
+      required: true
+  - type: textarea
+    id: finding
+    attributes:
+      label: "Outcome"
+      description: "Explain the discrepancy or agreement. Keep incomparable conditions explicit."
+    validations:
+      required: true
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Ready to share
+      options:
+        - label: I checked this report for private data and included no attachments.
+          required: true

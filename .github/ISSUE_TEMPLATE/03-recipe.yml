@@ -1,0 +1,44 @@
+name: "App recipe · Рецепт приложения · Receta"
+description: "Propose an app and a testable readiness condition without uploading it."
+body:
+  - type: markdown
+    attributes:
+      value: |
+        English, русский и español are welcome. Text only, please.
+        Leave out installers, screenshots of private data, logs, traces and secret values.
+        Report vulnerabilities privately as described in SECURITY.md.
+  - type: textarea
+    id: identity
+    attributes:
+      label: "Official public product page"
+      description: "Product, publisher, platform, version, architecture and official landing page. No installer link."
+    validations:
+      required: true
+  - type: textarea
+    id: artifact
+    attributes:
+      label: "Artifact identity"
+      description: "Give the published SHA-256 if known, channel, scope and redistribution restrictions. Never attach a file."
+    validations:
+      required: true
+  - type: textarea
+    id: ready
+    attributes:
+      label: "Objective readiness event"
+      description: "Describe a public UI state or a reproducible document operation. Exclude shell commands."
+    validations:
+      required: true
+  - type: textarea
+    id: coverage
+    attributes:
+      label: "Cleanup and limits"
+      description: "Which files should survive? Which changes require a reviewer?"
+    validations:
+      required: true
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Ready to share
+      options:
+        - label: I checked this report for private data and included no attachments.
+          required: true

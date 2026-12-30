@@ -1,0 +1,43 @@
+[package]
+name = "bloatmark-lab-session"
+license = "MIT"
+publish = false
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.101"
+
+[workspace]
+
+[dependencies]
+bloatmark-packaging = { path = "../../crates/packaging" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "1"
+
+[target.'cfg(windows)'.dependencies]
+bloatmark-lab = { path = "../../crates/lab" }
+sha2 = "0.11"
+wmi = { version = "0.18", default-features = false }
+zeroize = "1.9"
+windows-sys = { version = "0.61", features = [
+  "Win32_Foundation",
+  "Win32_Globalization",
+  "Win32_Graphics_Gdi",
+  "Win32_Security",
+  "Win32_Security_Authorization",
+  "Win32_Storage_FileSystem",
+  "Win32_System_Registry",
+  "Win32_System_RemoteDesktop",
+  "Win32_System_StationsAndDesktops",
+  "Win32_System_SystemServices",
+  "Win32_System_Threading",
+  "Win32_System_WindowsProgramming",
+  "Win32_UI_HiDpi",
+  "Win32_UI_Shell",
+  "Win32_UI_WindowsAndMessaging",
+] }
+
+[profile.release]
+opt-level = "s"
+strip = true
+trim-paths = "all"

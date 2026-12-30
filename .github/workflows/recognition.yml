@@ -1,0 +1,43 @@
+name: Contributor profiles
+# Dormant by default. See docs/RECOGNITION.md before enabling.
+on:
+  push:
+    branches-ignore: [recognition]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: bloatmark-contributor-profiles
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    if: >-
+      vars.BLOATMARK_RECOGNITION == 'enabled' &&
+      github.ref_type == 'branch' &&
+      github.ref_name == github.event.repository.default_branch &&
+      github.event.repository.default_branch != 'recognition' &&
+      github.event.repository.private == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    permissions:
+      contents: write
+      pull-requests: read
+    steps:
+      - name: Check out the reviewed default branch only
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Build trusted contributor tools
+        run: cargo build --locked --release -p bloatmark-community
+      - name: Read public merges and prepare the isolated site commit
+        id: stage
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: target/release/bloatmark-community collect --repo ${{ github.repository }} --out target/profiles --prepare-branch
+      - name: Fast-forward only the dedicated recognition branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push origin ${{ steps.stage.outputs.commit }}:refs/heads/recognition

@@ -1,0 +1,44 @@
+name: "Correct a result · Исправление · Corrección"
+description: "Dispute attribution, a category, or an erroneous comparison."
+body:
+  - type: markdown
+    attributes:
+      value: |
+        English, русский и español are welcome. Text only, please.
+        Leave out installers, screenshots of private data, logs, traces and secret values.
+        Report vulnerabilities privately as described in SECURITY.md.
+  - type: textarea
+    id: id
+    attributes:
+      label: "Affected public record"
+      description: "Identify the public series, artifact digest and metric, or use the Cedar example."
+    validations:
+      required: true
+  - type: textarea
+    id: case
+    attributes:
+      label: "Minimal anonymous example"
+      description: "Use fictional entries and safe relative paths. Provide no real profile data."
+    validations:
+      required: true
+  - type: textarea
+    id: fix
+    attributes:
+      label: "Expected classification"
+      description: "Which category should change and why? What must remain unknown?"
+    validations:
+      required: true
+  - type: textarea
+    id: check
+    attributes:
+      label: "Expected effect"
+      description: "Include the before and after counts and a regression check."
+    validations:
+      required: true
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Ready to share
+      options:
+        - label: I checked this report for private data and included no attachments.
+          required: true
