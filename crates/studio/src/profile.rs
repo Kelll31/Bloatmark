@@ -1,5 +1,5 @@
 //! Explicit self-observation with the same renderer and widgets as the desktop.
-//! Only the built-in synthetic workspace is reachable during this command.
+//! Only bundled examples are reachable. The observation measures Bloatmark.
 //! Screenshots are taken from the Iced compositor, never from the user's screen.
 use super::{App, Boot, Message, Route, launch};
 use bloatmark_i18n::Lang;
@@ -68,6 +68,16 @@ pub fn measure(
         "lab" => Route::Lab,
         _ => return Err("unknown profile screen".into()),
     };
+    let content = match boot.route {
+        Route::Compare | Route::Report => {
+            if bloatmark_core::pilot::seven_zip().is_none() {
+                return Err(lang.t("report_pilot_unavailable").into());
+            }
+            "bundled_7zip_pilot"
+        }
+        Route::Index => "empty_index",
+        _ => "synthetic_workspace",
+    };
     let (tx, rx) = channel();
     boot.observation = Some(Box::new(Session {
         check_gpu: gpu,
@@ -93,7 +103,7 @@ pub fn measure(
     let size = result.image.size;
     let data = json!({
         "kind":"desktop_self_profile","schema_version":1,"lab_eligible":false,
-        "screen":screen,"lang":lang.code(),"content":"synthetic_workspace",
+        "screen":screen,"lang":lang.code(),"content":content,
         "dimensions_px":[size.width,size.height],"scale":result.image.scale_factor,
         "motion_requested":motion,"reduced_motion":result.reduced,"animation_updates":result.ticks,
         "startup":result.startup,"interval":result.interval,

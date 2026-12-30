@@ -222,6 +222,30 @@ fn bind(series: &Series, plan: &pack::Plan) -> Result<()> {
 }
 
 fn demo(out: &Path, lang: Lang) -> Result<Response> {
+    let pair = corelib::pilot::seven_zip()
+        .ok_or_else(|| Failure::incomplete(lang.t("report_pilot_unavailable")))?;
+    files::output(out, |dir| report::pilot_comparison(dir, pair, lang, false))?;
+    let [a, b] = pair;
+    let report = out.join("index.html");
+    let response = json!({
+        "kind": "pilot",
+        "report_only": true,
+        "method_id": corelib::pilot::METHOD,
+        "series": [a.id(), b.id()],
+        "report": report,
+        "comparison": out.join("comparison.json"),
+    });
+    Ok(Response::document(response)?.text(format!(
+        "7-Zip {} → {} · {}\n{}\n{}",
+        a.version,
+        b.version,
+        lang.t("report_pilot_tag"),
+        lang.t("report_pilot_summary"),
+        report.display()
+    )))
+}
+
+fn cedar_fixture(out: &Path, lang: Lang) -> Result<Response> {
     let a = Series::parse_demo(DEMO_A)?;
     let b = Series::parse_demo(DEMO_B)?;
     let p = pack::Plan::parse(DEMO_PLAN)?;
@@ -281,7 +305,10 @@ fn execute(cli: Cli) -> Result<Response> {
             v["version"] = json!(env!("CARGO_PKG_VERSION"));
             Response::document(v)
         }
-        Command::Demo { out } => demo(&out, lang),
+        Command::Demo { out, fixture } => match fixture {
+            None => demo(&out, lang),
+            Some(DemoFixture::Cedar) => cedar_fixture(&out, lang),
+        },
         Command::Compare {
             base,
             candidate,

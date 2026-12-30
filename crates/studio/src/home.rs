@@ -97,9 +97,16 @@ fn header<'a>(app: &App, u: Ui) -> View<'a> {
     .width(width)
     .align_y(Alignment::Center)
     .spacing(if compact { 7 } else { 10 });
-    if app.demo() {
+    let pilot = app.route.catalog() && app.browser.is_pilot();
+    if app.demo() || pilot {
+        let label = if pilot {
+            u.t("browser_pilot_badge")
+        } else {
+            "DEMO"
+        };
+        let tint = if pilot { u.p.blue } else { u.p.gold };
         bar = bar.push(
-            container(u.mono("DEMO").size(11).color(u.p.gold))
+            container(u.bold(label).size(11).color(tint))
                 .padding([2, 6])
                 .style(move |_| iced::widget::container::Style {
                     border: iced::Border {
@@ -153,11 +160,11 @@ pub(super) fn view(app: &App) -> View<'_> {
         Route::Lab => lab::view(&app.lab, u),
         Route::History => lab::history(&app.lab, u),
         Route::Diagnostics => lab::diagnostics(&app.lab, u),
-        Route::Components => components(u),
+        Route::Components => components(u, app.browser.pilot_available()),
         Route::Settings => settings(app, u),
         Route::Contribute => contribute(u),
-        Route::Methodology => method(u),
-        Route::About => about(u),
+        Route::Methodology => method(u, app.browser.pilot_available()),
+        Route::About => about(u, app.browser.pilot_available()),
     };
     let shade = iced::widget::container::Style {
         background: Some(
@@ -530,8 +537,39 @@ fn settings(app: &App, u: Ui) -> View<'static> {
     }
     page(u, Route::Settings, body)
 }
-fn method(u: Ui) -> View<'static> {
+fn method(u: Ui, pilot: bool) -> View<'static> {
     let mut body = column![u.text(u.t("puff_methods_note")).color(u.p.muted)].spacing(16);
+    if pilot {
+        body = body.push(
+            row![
+                u.heading("7-Zip"),
+                u.mono(bloatmark_core::pilot::METHOD).color(u.p.blue),
+            ]
+            .spacing(12)
+            .align_y(Alignment::Center),
+        );
+        for (title, description) in [
+            ("browser_pilot_setup_title", "browser_pilot_setup"),
+            ("browser_pilot_launch_title", "report_pilot_launch"),
+            ("browser_pilot_idle_title", "browser_pilot_idle"),
+            ("browser_pilot_disk_title", "browser_pilot_disk"),
+            ("browser_pilot_comparison_title", "browser_pilot_summary"),
+            ("browser_pilot_limits_title", "browser_pilot_limits"),
+        ] {
+            body = body.push(u.rule()).push(
+                row![
+                    u.bold(u.t(title)).width(240),
+                    u.text(u.t(description)).width(Fill),
+                ]
+                .spacing(12),
+            );
+        }
+        body = body.push(u.rule()).push(
+            row![u.heading(u.t("puff_lab")), u.mono("lab-v1").color(u.p.blue),]
+                .spacing(12)
+                .align_y(Alignment::Center),
+        );
+    }
     for (i, (title, details)) in [
         ("puff_measure_title", "puff_measure_text"),
         ("puff_memory_title", "puff_memory_text"),
@@ -557,7 +595,20 @@ fn method(u: Ui) -> View<'static> {
             .push(u.text(u.t("puff_units")).color(u.p.muted)),
     )
 }
-fn components(u: Ui) -> View<'static> {
+fn pilot_action(u: Ui, available: bool) -> View<'static> {
+    if available {
+        u.button(u.t("browser_pilot_open"), Kind::Primary)
+            .on_press(Message::ComparePilot)
+            .into()
+    } else {
+        u.text(u.t("browser_pilot_pending"))
+            .size(12)
+            .color(u.p.muted)
+            .into()
+    }
+}
+
+fn components(u: Ui, pilot: bool) -> View<'static> {
     let mut states = Row::new().spacing(6);
     for value in [
         None,
@@ -611,8 +662,7 @@ fn components(u: Ui) -> View<'static> {
         );
     }
     let actions = row![
-        u.button(u.t("puff_demo"), Kind::Primary)
-            .on_press(Message::Demo),
+        pilot_action(u, pilot),
         u.button(u.t("puff_settings"), Kind::Secondary)
             .on_press(Message::Go(Route::Settings)),
         u.button(u.t("puff_lang"), Kind::Ghost)
@@ -645,7 +695,7 @@ fn components(u: Ui) -> View<'static> {
     page(u, Route::Components, body)
 }
 
-fn about(u: Ui) -> View<'static> {
+fn about(u: Ui, pilot: bool) -> View<'static> {
     let body = column![
         row![
             u.logo(),
@@ -661,8 +711,7 @@ fn about(u: Ui) -> View<'static> {
         u.heading(u.t("puff_what")),
         u.text(u.t("puff_privacy")).color(u.p.muted),
         row![
-            u.button(u.t("puff_demo"), Kind::Primary)
-                .on_press(Message::Demo),
+            pilot_action(u, pilot),
             u.button(u.t("studio_join"), Kind::Secondary)
                 .on_press(Message::Go(Route::Contribute)),
             u.button(u.t("puff_method"), Kind::Secondary)

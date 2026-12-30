@@ -3,7 +3,7 @@
 #[path = "../../../cli/src/report/style.rs"]
 mod style;
 
-use bloatmark_core::{DEMO_A, DEMO_B, Metric, Series, Unit, compare};
+use bloatmark_core::{Metric, Unit, compare, pilot};
 use bloatmark_i18n::Lang;
 use std::fmt::Write as _;
 
@@ -29,23 +29,34 @@ fn escape(s: &str) -> String {
 fn value(m: Metric, v: Option<f64>, delta: bool, lang: Lang) -> String {
     let Some(v) = v else { return "—".into() };
     let sign = if delta && v > 0. { "+" } else { "" };
-    let (n, unit) = if m.unit() == Unit::Bytes {
-        (v / 1_048_576., " MiB")
-    } else {
-        (v, "")
+    let (n, unit) = match m.unit() {
+        Unit::Milliseconds => (v, lang.t("report_ms")),
+        Unit::Bytes if v.abs() < 1024. => (v, " B"),
+        Unit::Bytes if v.abs() < 1_048_576. => (v / 1024., " KiB"),
+        Unit::Bytes => (v / 1_048_576., " MiB"),
+        _ => (v, ""),
     };
-    let number = n
-        .to_string()
+    // At two decimal places both MSI downloads appear to be 1.91 MiB.
+    let number = if unit == " MiB" && n.abs() < 10. {
+        format!("{n:.3}")
+    } else {
+        format!("{n:.2}")
+    };
+    let number = number
+        .trim_end_matches('0')
+        .trim_end_matches('.')
         .replace('.', lang.t("report_decimal_separator"));
-    format!("{sign}{}{unit}", escape(&number))
+    format!("{sign}{}{}", escape(&number), escape(unit))
 }
 
-fn example(lang: Lang) -> String {
-    let a = Series::parse_demo(DEMO_A).expect("checked Cedar A");
-    let b = Series::parse_demo(DEMO_B).expect("checked Cedar B");
-    let c = compare(&a, &b);
+fn example(lang: Lang) -> crate::Result<String> {
+    let [a, b] = pilot::seven_zip().ok_or("missing verified 7-Zip study")?;
+    let c = compare(&a.view(), &b.view());
+    if !c.compatible {
+        return Err("7-Zip releases are not comparable".into());
+    }
     let mut html = format!(
-        r#"<table aria-labelledby="cedar"><thead><tr><th scope="col">{}</th>
+        r#"<table aria-labelledby="seven-zip"><thead><tr><th scope="col">{}</th>
 <th scope="col"><span class="badge">A</span>{}</th>
 <th scope="col"><span class="badge b">B</span>{}</th><th scope="col">B − A</th></tr></thead><tbody>"#,
         escape(lang.t("report_metric")),
@@ -53,10 +64,10 @@ fn example(lang: Lang) -> String {
         escape(&b.version)
     );
     for (key, m) in [
+        ("start_download", Metric::Download),
         ("start_install", Metric::Installed),
+        ("start_launch", Metric::Launch),
         ("start_ram", Metric::Resident),
-        ("start_start", Metric::Autoruns),
-        ("start_files", Metric::Program),
     ] {
         let row = &c.metrics[&m];
         write!(
@@ -70,10 +81,10 @@ fn example(lang: Lang) -> String {
         .unwrap();
     }
     html.push_str("</tbody></table>");
-    html
+    Ok(html)
 }
 
-pub(super) fn page(lang: Lang) -> String {
+pub(super) fn page(lang: Lang) -> crate::Result<String> {
     let t = |key| escape(lang.t(key));
     let nav = Lang::all()
         .iter()
@@ -104,7 +115,7 @@ pub(super) fn page(lang: Lang) -> String {
         .replace(" xmlns=\"http://www.w3.org/2000/svg\"", "")
         .replace("Bloatmark-Soft-04-Puff", "Bloatmark")
         .replace(style::color("invariant", "cream"), "currentColor");
-    format!(
+    Ok(format!(
         r##"<!doctype html>
 <html lang="{lang}"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; font-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'">
@@ -124,11 +135,11 @@ pub(super) fn page(lang: Lang) -> String {
 <dl class="apps"><div><dt><code>bloatmark.exe</code></dt><dd>{browser}</dd></div>
 <div><dt><code>bloatmark-studio.exe</code></dt><dd>{studio}</dd></div></dl></div>
 <p class="note">{guide}</p></section>
-<section class="panel"><div class="head flex"><h2 id="cedar">Cedar</h2><span class="tag demo">{demo}</span></div>
-{facts}<p class="note">{synthetic}</p></section>
+<section class="panel"><div class="head flex"><h2 id="seven-zip">7-Zip</h2><span class="tag">{pilot_tag}</span></div>
+{facts}<p class="note">{method}</p></section>
 <section class="panel"><div class="head"><h2>{tools}</h2></div><div class="content"><p>{shell}</p>
 <pre><code>.\bloatmark.exe languages
-.\bloatmark.exe compare demo/v1.json demo/v2.json --lang {lang}</code></pre></div></section>
+.\bloatmark.exe demo --out my-7zip-report --lang {lang}</code></pre></div></section>
 <section class="panel"><div class="head"><h2>{crew}</h2></div><div class="content"><p>{help}</p>
 <div class="linkrow"><a class="button" href="{gallery}">{examples} →</a></div></div></section>
 </div>
@@ -141,7 +152,7 @@ pub(super) fn page(lang: Lang) -> String {
         language = t("report_language"),
         theme = style::STYLE.as_str(),
         layout = LAYOUT,
-        facts = example(lang),
+        facts = example(lang)?,
         label = t("start_label"),
         notices = t("start_notices"),
         title = t("start_title"),
@@ -154,8 +165,8 @@ pub(super) fn page(lang: Lang) -> String {
         browser = t("start_browser"),
         studio = t("start_studio"),
         guide = t("start_guide"),
-        demo = t("report_demo_data"),
-        synthetic = t("start_synthetic"),
+        pilot_tag = t("start_pilot"),
+        method = t("start_method"),
         crew = t("start_crew"),
         help = t("start_help"),
         examples = t("start_gallery"),
@@ -164,7 +175,7 @@ pub(super) fn page(lang: Lang) -> String {
         storage = t("start_storage"),
         settings = t("start_settings"),
         remove = t("start_remove")
-    )
+    ))
 }
 
 const LAYOUT: &str = r#"
@@ -196,9 +207,32 @@ pre{margin:10px 0 0;padding:7px 10px;white-space:pre-wrap;overflow-wrap:anywhere
 mod tests {
     use super::*;
     #[test]
-    fn offline_start_pages_link_to_matching_report_and_actual_demo() {
+    fn small_changes_and_missing_measurements_are_distinct() {
+        assert_eq!(
+            value(Metric::Download, Some(2_003_456.), false, Lang::En),
+            "1.911 MiB"
+        );
+        assert_eq!(
+            value(Metric::Download, Some(2_006_528.), false, Lang::Ru),
+            "1,914 MiB"
+        );
+        assert_eq!(
+            value(Metric::Installed, Some(3072.), true, Lang::En),
+            "+3 KiB"
+        );
+        assert_eq!(value(Metric::Installed, Some(0.), true, Lang::Ru), "0 B");
+        assert_eq!(value(Metric::Resident, None, true, Lang::Ru), "—");
+        assert_eq!(value(Metric::Launch, Some(-12.), true, Lang::Ru), "-12 мс");
+        assert_eq!(
+            value(Metric::Resident, Some(1_310_720.), false, Lang::Ru),
+            "1,25 MiB"
+        );
+    }
+
+    #[test]
+    fn offline_start_pages_link_to_matching_report_and_measured_pair() {
         for &lang in Lang::all() {
-            let html = page(lang);
+            let html = page(lang).expect("a full bundled study is required");
             let name = match lang.code() {
                 "ru" => "alternate.html".to_owned(),
                 "en" => "index.html".to_owned(),
@@ -215,22 +249,29 @@ mod tests {
                 assert!(html.contains(&format!(r#"href="{}""#, filename(l))));
             }
             for label in [
-                "DEMO",
-                "+25 MiB",
-                "+8 MiB",
-                "+3 MiB",
+                "7-Zip",
+                "demo --out my-7zip-report",
+                "+3 KiB",
                 "bloatmark.exe",
                 "bloatmark-studio.exe",
                 "demo/fonts/fonts.css",
-                "aria-labelledby=\"cedar\"",
+                "aria-labelledby=\"seven-zip\"",
                 "B − A",
-                "1.0.0",
-                "1.1.0",
+                "26.06",
+                "26.07",
                 "--bm-minWidth:1060px",
             ] {
                 assert!(html.contains(label), "{lang}: {label}");
             }
-            for bad in ["[missing]", "<script", "http://", "https://", "fugu-loop"] {
+            for bad in [
+                "Cedar",
+                "demo/v1.json",
+                "[missing]",
+                "<script",
+                "http://",
+                "https://",
+                "fugu-loop",
+            ] {
                 assert!(!html.contains(bad), "{lang}: {bad}");
             }
         }

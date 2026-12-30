@@ -1,7 +1,7 @@
 //! The index builder can only read the public DTO. Never copy a supplied tree.
 use crate::{Failure, IndexCmd, Response, Result, files, report};
 use bloatmark_core::{
-    DEMO_A, DEMO_B, DEMO_PLAN, Kind, Metric as M, Series, compare,
+    Kind, Metric as M, Series, compare, pilot,
     projection::{Catalog, PublicSeries, Publisher},
     summarize, valid_sha,
 };
@@ -16,7 +16,7 @@ use std::path::Path;
 pub fn export(series: &[Series], out: &Path) -> Result<Response> {
     if series.iter().any(|s| s.kind != Kind::Local) {
         return Err(Failure::incomplete(
-            "synthetic series are restricted to the separate demo",
+            "synthetic series are restricted to the training fixture",
         ));
     }
     let rows = series
@@ -85,7 +85,7 @@ fn load(dir: &Path) -> Result<Vec<PublicSeries>> {
         }
         rows.push(row);
     }
-    // The pilot declares a release sequence. Future onboardings must supply
+    // The Cedar lab fixture declares a release sequence. Future onboardings must supply
     // their own channel-specific order. Dates order repeated observations only.
     rows.sort_by_cached_key(|s| {
         (
@@ -205,10 +205,10 @@ struct Pair<'a> {
 fn build(dir: &Path, rows: &[PublicSeries], default: Lang) -> Result<()> {
     api(dir, rows)?;
     report::fonts(dir)?;
-    let demo = dir.join("demo");
-    files::write(&demo.join("plan.json"), DEMO_PLAN)?;
-    let (a, b) = (Series::parse_demo(DEMO_A)?, Series::parse_demo(DEMO_B)?);
-    report::site_demo(&demo, &a, &b, default)?;
+    let example = pilot::seven_zip();
+    if let Some(pair) = example {
+        report::pilot_comparison(&dir.join("demo"), pair, default, true)?;
+    }
     let groups = grouped(rows);
     let mut pairs = Vec::new();
     let mut suggestions = BTreeMap::new();
@@ -252,11 +252,19 @@ fn build(dir: &Path, rows: &[PublicSeries], default: Lang) -> Result<()> {
     for (name, _, lang) in report::pages(default) {
         let title = lang.t("report_web_catalog");
         let index = lang.t("report_index");
-        let nav = format!(
-            r#"<a href="methods/lab-v1/{name}">{}</a><a href="changes/{name}">{}</a><a href="demo/{name}">DEMO</a>"#,
+        let mut nav = format!(
+            r#"<a href="methods/lab-v1/{name}">{} · lab-v1</a><a href="changes/{name}">{}</a>"#,
             lang.t("report_method"),
             lang.t("report_changes")
         );
+        if example.is_some() {
+            write!(
+                nav,
+                r#"<a href="demo/{name}">7-Zip · {}</a>"#,
+                lang.t("report_pilot_short")
+            )
+            .unwrap();
+        }
         let mut body = format!(
             r#"<header class="top"><div><h1>{title}</h1>
 <p class="meta">lab-v1 · {} · {} {}</p></div></header>"#,
@@ -265,10 +273,37 @@ fn build(dir: &Path, rows: &[PublicSeries], default: Lang) -> Result<()> {
             rows.len()
         );
         if rows.is_empty() {
-            write!(body,r#"<section class="panel quiet"><div><h2>{}</h2><p class="sub">{}</p></div>
-<div class="linkrow"><a class="button primary" href="demo/{name}">{}</a><a class="button" href="methods/lab-v1/{name}">{}</a></div></section>"#,
-                lang.t("report_empty"),lang.t("report_demo_hint"),
-                lang.t("report_demo_link"),lang.t("report_read_method")).unwrap();
+            let hint = if example.is_some() {
+                "report_demo_hint"
+            } else {
+                "report_pilot_unavailable"
+            };
+            write!(
+                body,
+                r#"<section class="panel quiet"><div><h2>{}</h2><p class="sub">{}</p></div>
+<div class="linkrow">"#,
+                lang.t("report_empty"),
+                lang.t(hint)
+            )
+            .unwrap();
+            if let Some([a, b]) = example {
+                write!(
+                    body,
+                    r#"<a class="button primary" href="demo/{name}">{} · {} → {}</a>"#,
+                    lang.t("report_demo_link"),
+                    esc(&a.version),
+                    esc(&b.version)
+                )
+                .unwrap();
+            } else {
+                write!(
+                    body,
+                    r#"<a class="button" href="methods/lab-v1/{name}">{} · lab-v1</a>"#,
+                    lang.t("report_read_method")
+                )
+                .unwrap();
+            }
+            body.push_str("</div></section>");
         } else {
             write!(
                 body,

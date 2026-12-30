@@ -1,5 +1,5 @@
 //! Self-contained, static SVG exports. All values are derived from the same
-//! complete pairs as the HTML view. No font downloads or external references.
+//! observations as the HTML view. No font downloads or external references.
 use super::style::color;
 use super::{Comparison, Kind, M, Series, date, esc, product, summarize, value};
 use bloatmark_i18n::Lang;
@@ -44,8 +44,11 @@ fn measurement(median: Option<f64>, lang: Lang) -> String {
 
 pub fn badge(series: &Series, lang: Lang) -> String {
     let [bg, text, gold] = ["bg", "text", "gold"].map(|role| color("dark", role));
+    let pilot = bloatmark_core::pilot::is_view(series);
     let origin = if series.kind == Kind::Synthetic {
         "DEMO".to_owned()
+    } else if pilot {
+        esc(lang.t("report_pilot_short"))
     } else {
         esc(&lang.t("report_local").to_uppercase())
     };
@@ -56,7 +59,11 @@ pub fn badge(series: &Series, lang: Lang) -> String {
         esc(product(series)),
         esc(&series.version)
     );
-    let right = format!("{metric} {observed}");
+    let right = if pilot {
+        format!("7-Zip {} · {metric} {observed}", esc(&series.version))
+    } else {
+        format!("{metric} {observed}")
+    };
     let width = 128 + (origin.chars().count() + right.chars().count()) * 8 + 34;
     format!(
         r##"<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="34" viewBox="0 0 {width} 34" role="img" aria-label="Bloatmark · {label}">
@@ -88,11 +95,7 @@ pub fn card(
 ) -> String {
     let metric = M::Installed;
     let row = &c.metrics[&metric];
-    let origin = if a.kind == Kind::Synthetic || b.kind == Kind::Synthetic {
-        lang.t("report_demo_data")
-    } else {
-        lang.t("report_local_tag")
-    };
+    let origin = super::origin(Some(a), b, lang);
     let heading = if a.app_id == b.app_id {
         short(product(b), 19)
     } else {
@@ -219,6 +222,39 @@ impl Scale {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn small_sizes_remain_distinct_on_cards_badges_and_in_tables() {
+        fn fixture(data: &[u8], bytes: i64) -> Series {
+            let mut s = Series::parse_demo(data).unwrap();
+            for run in &mut s.runs {
+                run.metrics.insert(M::Installed, Some(bytes));
+            }
+            s
+        }
+        let a = fixture(bloatmark_core::DEMO_A, 2_003_456);
+        let b = fixture(bloatmark_core::DEMO_B, 2_006_528);
+        let result = bloatmark_core::compare(&a, &b);
+        for &lang in Lang::all() {
+            let point = lang.t("report_decimal_separator");
+            let svg = card(&a, &b, &result, lang, [None, None]);
+            for (s, digits) in [(&a, "911"), (&b, "914")] {
+                let expected = format!("1{point}{digits} MiB");
+                assert!(svg.contains(&expected));
+                assert!(badge(s, lang).contains(&expected));
+                assert_eq!(
+                    value(M::Download, summarize(s, M::Installed).median, false, lang),
+                    expected
+                );
+            }
+            assert!(svg.contains("+3 KiB"));
+            assert_eq!(
+                value(M::Installed, Some(-1025.), true, lang),
+                format!("-1{point}001 KiB")
+            );
+        }
+    }
+
     #[test]
     fn signed_allocations_keep_a_common_zero() {
         let scale = Scale::new(Some(-20.), Some(40.));

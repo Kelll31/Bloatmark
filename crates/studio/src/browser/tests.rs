@@ -53,7 +53,7 @@ fn separates_local_and_demo_and_swaps_the_baseline() {
     let mut app = State::new(vec![], None);
     assert!(!app.is_demo() && app.local.rows.is_empty() && app.local.chosen.is_empty());
     assert!(app.data().comparison.is_none());
-    dispatch(&mut app, M::Workspace(true));
+    dispatch(&mut app, M::Workspace(Workspace::Cedar));
     assert!(app.is_demo());
     assert_eq!(app.data().chosen, [0, 1]);
     let cmp = app.data().comparison.as_ref().unwrap();
@@ -79,10 +79,136 @@ fn separates_local_and_demo_and_swaps_the_baseline() {
     assert!(app.data().comparison.is_none());
     dispatch(&mut app, M::Select(0));
     assert_eq!(app.data().chosen, [1, 0]);
-    dispatch(&mut app, M::Workspace(false));
+    dispatch(&mut app, M::Workspace(Workspace::Local));
     assert!(!app.is_demo() && app.local.rows.is_empty());
-    dispatch(&mut app, M::Workspace(true));
+    dispatch(&mut app, M::Workspace(Workspace::Cedar));
     assert_eq!(app.data().chosen, [1, 0]);
+}
+
+#[test]
+fn unavailable_pilot_never_substitutes_an_exercise_or_a_local_pair() {
+    let mut state = State::new(vec![fixture("1.0.0"), fixture("1.1.0")], None);
+    state.pilot = None;
+    dispatch(&mut state, M::Select(1));
+    dispatch(&mut state, M::Search("1.0.0".into()));
+    assert_eq!(state.workspace_target(), None);
+    dispatch(&mut state, M::Workspace(Workspace::Pilot));
+    assert_eq!(state.route, Route::Index);
+    assert_eq!(state.workspace, Workspace::Local);
+    assert_eq!(state.data().chosen, [0, 1]);
+    assert_eq!(state.data().visible, [0]);
+    state.demo_report(false);
+    assert!(state.is_demo());
+    assert!(!state.open_pilot());
+    assert!(state.is_demo());
+    assert_eq!(state.data().active().unwrap().series.app_id, "demo.cedar");
+    dispatch(&mut state, M::Workspace(Workspace::Local));
+    assert_eq!(state.local.query, "1.0.0");
+    assert_eq!(state.local.chosen, [0, 1]);
+}
+
+#[test]
+fn a_pilot_label_can_neither_bypass_import_nor_authorize_an_export() {
+    let mut impostor = fixture("1.0.0");
+    impostor.app_id = bloatmark_core::pilot::APP_ID.into();
+    impostor.method_id = bloatmark_core::pilot::METHOD.into();
+    impostor.version = "26.06".into();
+    impostor.channel = "offline-msi".into();
+    assert!(!bloatmark_core::pilot::is_pilot(&impostor));
+    assert!(Collection::new(vec![impostor.clone()], Origin::Local).is_err());
+    let dir = tempfile::tempdir().unwrap();
+    assert!(files::export(&impostor, dir.path()).is_err());
+    assert_eq!(dir.path().read_dir().unwrap().count(), 0);
+}
+
+#[test]
+fn bundled_pair_matches_core_data_and_keeps_each_workspace_separate() {
+    let mut state = State::new(vec![fixture("1.0.0")], None);
+    let Some(pair) = bloatmark_core::pilot::seven_zip() else {
+        assert!(!state.pilot_available() && !state.open_pilot());
+        return;
+    };
+    assert!(Collection::new(pair.to_vec(), Origin::Local).is_err());
+    dispatch(&mut state, M::Search("1.0.0".into()));
+    dispatch(&mut state, M::Scrolled(Workspace::Local, 81.));
+    dispatch(&mut state, M::Workspace(Workspace::Pilot));
+    assert!(state.is_pilot() && !state.is_demo());
+    assert_eq!(state.route, Route::Compare);
+    assert_eq!(state.data().chosen, [0, 1]);
+    assert_eq!(state.data().rows[0].caption(), "7-Zip 26.06");
+    assert_eq!(state.data().rows[1].caption(), "7-Zip 26.07");
+    assert_eq!(state.data().metric_keys(), model::PILOT_METRICS);
+    let cmp = state.data().comparison.as_ref().unwrap();
+    assert!(cmp.compatible);
+    let expected = bloatmark_core::compare(&pair[0].view(), &pair[1].view());
+    for metric in model::PILOT_METRICS {
+        let actual = &cmp.metrics[&metric];
+        let from_core = &expected.metrics[&metric];
+        assert_eq!(actual.base.median, from_core.base.median);
+        assert_eq!(actual.candidate.median, from_core.candidate.median);
+        assert_eq!(actual.delta, from_core.delta);
+        assert_eq!(
+            actual.delta.is_some(),
+            actual.base.n >= 3 && actual.candidate.n >= 3
+        );
+    }
+    let reverse = state
+        .key(&Key::Character("x".into()), Modifiers::default(), ui())
+        .unwrap();
+    dispatch(&mut state, reverse);
+    assert_eq!(state.data().chosen, [1, 0]);
+    let reversed = state.data().comparison.as_ref().unwrap();
+    assert_eq!(
+        reversed.metrics[&Metric::Download].delta,
+        expected.metrics[&Metric::Download].delta.map(|n| -n)
+    );
+    dispatch(&mut state, M::Report(1));
+    assert_eq!(state.data().active().unwrap().series, pair[1]);
+    key(&mut state, Named::End);
+    key(&mut state, Named::Enter);
+    assert_eq!(state.data().report, Metric::Resident);
+    key(&mut state, Named::ArrowRight);
+    key(&mut state, Named::Enter);
+    assert_eq!(state.data().report, Metric::Download);
+    key(&mut state, Named::Escape);
+    assert_eq!(state.route, Route::Index);
+    dispatch(&mut state, M::Search("7-ZIP 26.07".into()));
+    assert_eq!(state.data().visible, [1]);
+    dispatch(&mut state, M::Workspace(Workspace::Local));
+    assert_eq!(state.local.query, "1.0.0");
+    assert_eq!(state.local.chosen, [0]);
+    assert_eq!(state.scroll_y[Workspace::Local as usize], 81.);
+    state.demo_report(true);
+    assert!(state.is_demo() && !state.is_pilot());
+    assert_eq!(state.data().active().unwrap().name(), "Cedar");
+    assert!(state.open_pilot());
+    assert_eq!(state.data().chosen, [0, 1]);
+}
+
+#[test]
+fn pilot_report_only_exports_the_exact_embedded_observations() {
+    let Some(pair) = bloatmark_core::pilot::seven_zip() else {
+        assert!(Collection::pilot().is_none());
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    for record in pair {
+        let file = files::export(record, dir.path()).unwrap();
+        let bytes = std::fs::read(dir.path().join(file)).unwrap();
+        let data: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(data["report_only"], true);
+        assert_eq!(data["provenance"], "bundled-pilot");
+        assert_eq!(data["method_id"], bloatmark_core::pilot::METHOD);
+        assert_eq!(data["projection_id"], record.id());
+        assert_eq!(data["series"], serde_json::to_value(record).unwrap());
+        assert_eq!(
+            data["metrics"].as_array().unwrap().len(),
+            model::PILOT_METRICS.len()
+        );
+        let mut modified = record.clone();
+        modified.trials[0].metrics.insert(Metric::Launch, None);
+        assert!(files::export(&modified, dir.path()).is_err());
+    }
 }
 
 #[test]
@@ -158,6 +284,27 @@ fn missing_is_not_zero_and_fractional_cpu_uses_percentage_points() {
     assert!(demo.rows[0].trace(Metric::Resident).is_none());
     assert!(demo.rows[0].trace(Metric::ClosedResident).is_none());
     assert!(demo.rows[0].fish_mib(Metric::ClosedCpu).is_none());
+}
+
+#[test]
+fn small_msi_sizes_and_page_deltas_remain_distinct_in_both_directions() {
+    for (lang, a, b) in [
+        (Lang::En, "1.911 MiB", "1.914 MiB"),
+        (Lang::Ru, "1,911 MiB", "1,914 MiB"),
+        (Lang::Es, "1,911 MiB", "1,914 MiB"),
+    ] {
+        let fmt = |k, v, delta| format::display(k, Some(v), lang, delta);
+        assert_eq!(fmt(Metric::Download, 2_003_456., false), a);
+        assert_eq!(fmt(Metric::Download, 2_006_528., false), b);
+        assert_eq!(fmt(Metric::Download, 3072., true), "+3 KiB");
+        assert_eq!(fmt(Metric::Download, -3072., true), "-3 KiB");
+        assert_eq!(fmt(Metric::Installed, 4096., true), "+4 KiB");
+        assert_eq!(fmt(Metric::Resident, -4096., true), "-4 KiB");
+        assert_ne!(
+            fmt(Metric::Installed, 7_340_032., false),
+            fmt(Metric::Installed, 7_344_128., false)
+        );
+    }
 }
 
 #[test]
@@ -280,7 +427,7 @@ fn keyboard_path_runs_index_report_confirm_compare_and_returns_to_row() {
     assert_eq!(app.focus, Focus::Query);
     let old_scale = app.data().scale;
     dispatch(&mut app, M::Search("CEDAR 1.0.0".into()));
-    dispatch(&mut app, M::Scrolled(true, 72.));
+    dispatch(&mut app, M::Scrolled(Workspace::Cedar, 72.));
     assert_eq!(app.data().visible, [0]);
     assert_eq!(app.data().scale, old_scale);
     key(&mut app, Named::ArrowDown);
@@ -326,7 +473,7 @@ fn keyboard_path_runs_index_report_confirm_compare_and_returns_to_row() {
     assert_eq!(app.route, Route::Index);
     assert_eq!(app.focus, Focus::Row(0));
     assert_eq!(app.data().query, "CEDAR 1.0.0");
-    assert_eq!(app.scroll_y, [0., 72.]);
+    assert_eq!(app.scroll_y, [0., 72., 0.]);
     let _ = app.restore_scroll(Route::Index, ui());
     key(&mut app, Named::Escape);
     assert_eq!(app.data().query, "");
@@ -492,6 +639,42 @@ fn report_export_is_public_versioned_and_never_overwrites() {
 }
 
 #[test]
+fn keyboard_shortcuts_keep_their_positions_on_the_russian_layout() {
+    let mut state = State::new(vec![], Some(|_| Err("test".into())));
+    state.open_demo();
+    assert!(matches!(
+        state.key(&Key::Character("щ".into()), Modifiers::CTRL, ui()),
+        Some(M::Load(None))
+    ));
+    assert!(matches!(
+        state.key(&Key::Character("а".into()), Modifiers::CTRL, ui()),
+        Some(M::Focus(Focus::Query))
+    ));
+    state.open_route(Route::Compare);
+    assert!(matches!(
+        state.key(&Key::Character("Ч".into()), Modifiers::default(), ui()),
+        Some(M::Swap)
+    ));
+    state.open_route(Route::Report);
+    assert!(matches!(
+        state.key(&Key::Character("ы".into()), Modifiers::CTRL, ui()),
+        Some(M::Export)
+    ));
+}
+
+#[test]
+fn pilot_method_and_sources_are_localized_in_each_shipping_language() {
+    for lang in [Lang::En, Lang::Ru, Lang::Es] {
+        assert!(!lang.missing().any(|key| key.starts_with("browser_pilot_")));
+        assert!(lang.t("browser_pilot_open").contains("7-Zip"));
+        for key in model::PILOT_METRICS {
+            assert_ne!(format::definition(key, lang, true), "[missing]");
+            assert_ne!(format::source(key, lang, true), "[missing]");
+        }
+    }
+}
+
+#[test]
 fn desktop_scenes_and_locales_build_every_screen_and_dialog() {
     let mut state = State::new(Vec::new(), Some(|_| Err("test".into())));
     for (width, height) in [(1060., 620.), (1366., 768.), (1440., 900.), (1920., 1080.)] {
@@ -500,6 +683,19 @@ fn desktop_scenes_and_locales_build_every_screen_and_dialog() {
                 let ui = Ui::new(width, height, lang, dark);
                 state.preview("empty");
                 let _ = state.view(ui, Route::Index);
+                if state.open_pilot() {
+                    for route in [Route::Index, Route::Compare, Route::Report] {
+                        state.open_route(route);
+                        let _ = state.view(ui, route);
+                        if route != Route::Index {
+                            for metric in model::PILOT_METRICS {
+                                state.show(Dialog::Info(metric));
+                                let _ = state.view(ui, route);
+                                state.dialog = None;
+                            }
+                        }
+                    }
+                }
                 state.open_demo();
                 for route in [Route::Index, Route::Report, Route::Compare] {
                     state.open_route(route);
@@ -524,10 +720,26 @@ fn desktop_scenes_and_locales_build_every_screen_and_dialog() {
 #[test]
 fn empty_state_is_keyboard_operable_and_version_comparison_does_not_overflow() {
     let mut state = State::new(vec![], None);
+    let available = state.pilot_available();
     key(&mut state, Named::Tab);
-    assert_eq!(state.focus, Focus::Workspace);
+    assert_eq!(
+        state.focus,
+        if available {
+            Focus::Workspace
+        } else {
+            Focus::Lab
+        }
+    );
     key(&mut state, Named::Enter);
-    assert!(state.is_demo());
+    assert!(!state.is_demo());
+    assert_eq!(
+        state.route,
+        if available {
+            Route::Compare
+        } else {
+            Route::Lab
+        }
+    );
     let mut data = Collection::new(
         vec![
             fixture("1.0.10000000000000000000000000000000"),
@@ -625,9 +837,17 @@ fn first_launch_exposes_only_actions_with_a_real_target() {
     let mut app = State::new(vec![], Some(|_| Err("no I/O in tests".into())));
     let desk = Ui::new(1060., 620., Lang::Ru, false);
     let at = |x, y| click(&app, desk, Route::Index, x, y);
-    let folder = at(55., 181.);
-    let lab = at(195., 181.);
-    let demo = at(925., 92.);
+    // The setup actions are centered beside a variable-height preview.
+    let action = |x| {
+        [181., 166., 196., 151., 211.]
+            .into_iter()
+            .map(|y| at(x, y))
+            .find(|messages| !messages.is_empty())
+            .unwrap_or_default()
+    };
+    let folder = action(55.);
+    let lab = action(195.);
+    let pilot = at(925., 92.);
     assert!(
         folder.iter().any(|m| matches!(m, M::Load(None))),
         "{folder:?}"
@@ -636,9 +856,12 @@ fn first_launch_exposes_only_actions_with_a_real_target() {
         lab.iter().any(|m| matches!(m, M::Route(Route::Lab))),
         "{lab:?}"
     );
-    assert!(
-        demo.iter().any(|m| matches!(m, M::Workspace(true))),
-        "{demo:?}"
+    assert_eq!(
+        pilot
+            .iter()
+            .any(|m| matches!(m, M::Workspace(Workspace::Pilot))),
+        app.pilot_available(),
+        "{pilot:?}"
     );
     assert!(
         app.key(&Key::Character("/".into()), Modifiers::default(), desk)
@@ -653,9 +876,15 @@ fn first_launch_exposes_only_actions_with_a_real_target() {
         Some(M::Route(Route::Lab))
     ));
     key(&mut app, Named::Tab);
+    if !app.pilot_available() {
+        assert_eq!(app.focus, Focus::Method);
+        assert!(app.local.rows.is_empty() && !app.is_demo() && !app.is_pilot());
+        return;
+    }
     assert_eq!(app.focus, Focus::Workspace);
     key(&mut app, Named::Enter);
-    assert!(app.is_demo() && app.local.rows.is_empty());
+    assert_eq!(app.route, Route::Compare);
+    assert!(app.is_pilot() && app.local.rows.is_empty());
 }
 
 pub(super) fn max_versions() -> Collection {

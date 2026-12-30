@@ -25,6 +25,7 @@ cargo run --locked -- index open --lang es
 | `report.toml` | Static HTML, diagrams, methods, unit labels and decimal separator |
 | `puff.toml` | Shared window, preferences, lab actions and guide |
 | `browser.toml` | Index, report, data coverage, filters and comparison |
+| `browser_pilot.toml` | 7-Zip comparison, collection method, measurement definitions and limits |
 | `studio.toml` | Studio decisions, review, packaging and keyboard actions |
 | `editor.toml` | Project tree, file details, history and editor dialogs |
 | `web.toml` | Catalog navigation, exported views and supporting explanations |

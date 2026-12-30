@@ -82,14 +82,15 @@ impl State {
     fn detail(&self, ui: Ui, k: Metric) -> View<'static> {
         let metadata = format!(
             "{}   ·   {}",
-            format::source(k, ui.lang),
+            format::source(k, ui.lang, self.is_pilot()),
             format::unit(k, ui.lang)
         );
         let data = self.data();
         let mut detail = column![
             ui.bold(k.title(ui.lang)).size(16),
             ui.mono(k.key()).size(12).color(ui.p.sea),
-            ui.text(format::definition(k, ui.lang)).size(14),
+            ui.text(format::definition(k, ui.lang, self.is_pilot()))
+                .size(14),
             ui.text(ui.t("studio_index_median_hint"))
                 .size(14)
                 .color(ui.p.muted),
@@ -112,9 +113,13 @@ impl State {
         }
         detail
             .push(
-                ui.text(ui.t("report_aggregation"))
-                    .size(13)
-                    .color(ui.p.muted),
+                ui.text(ui.t(if self.is_pilot() {
+                    "browser_pilot_summary"
+                } else {
+                    "report_aggregation"
+                }))
+                .size(13)
+                .color(ui.p.muted),
             )
             .into()
     }

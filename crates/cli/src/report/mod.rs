@@ -5,10 +5,12 @@ mod style;
 mod trends;
 mod visual;
 use crate::{Result, files, pack};
-use bloatmark_core::{Comparison, DEMO_PLAN, Kind, Metric as M, Series, Stats, Unit, summarize};
+use bloatmark_core::{
+    Comparison, DEMO_PLAN, Kind, Metric as M, Series, Stats, Unit, pilot, summarize,
+};
 use bloatmark_i18n::Lang;
 use bundle::Report;
-pub use bundle::{fonts, public_comparison, public_report, site_demo, write};
+pub use bundle::{fonts, pilot_comparison, public_comparison, public_report, write};
 pub use definitions::method;
 use std::fmt::Write as _;
 pub use visual::badge;
@@ -105,8 +107,19 @@ pub fn page(
 
 fn product(s: &Series) -> &str {
     match s.app_id.as_str() {
+        pilot::APP_ID if pilot::is_view(s) => "7-Zip",
         "demo.cedar" | "lab.cedar" => "Cedar",
         other => other,
+    }
+}
+
+fn origin(a: Option<&Series>, b: &Series, lang: Lang) -> &'static str {
+    if b.kind == Kind::Synthetic || a.is_some_and(|s| s.kind == Kind::Synthetic) {
+        lang.t("report_demo_data")
+    } else if pilot::is_view(b) && a.is_none_or(pilot::is_view) {
+        lang.t("report_pilot_tag")
+    } else {
+        lang.t("report_local_tag")
     }
 }
 
@@ -123,10 +136,14 @@ pub(super) fn date(raw: Option<&str>, lang: Lang) -> String {
 }
 
 fn decimal(n: f64, lang: Lang) -> String {
+    decimal_places(n, lang, 2)
+}
+
+fn decimal_places(n: f64, lang: Lang, places: usize) -> String {
     if n != 0. && n.abs() < 0.005 {
         return format!("{n:.1e}").replace('.', lang.t("report_decimal_separator"));
     }
-    let s = format!("{n:.2}");
+    let s = format!("{n:.places$}");
     let s = s.trim_end_matches('0').trim_end_matches('.');
     s.replace('.', lang.t("report_decimal_separator"))
 }
@@ -143,7 +160,14 @@ pub fn value(m: M, v: Option<f64>, delta: bool, lang: Lang) -> String {
         Unit::BasisPoints => (v / 100., if delta { lang.t("report_pp") } else { "%" }),
     };
     let sign = if delta && v > 0. { "+" } else { "" };
-    format!("{sign}{}{suffix}", decimal(n, lang))
+    // At two decimal places two distinct small MSIs can both read 1.91 MiB.
+    // Keep KiB changes precise to a byte in tables, phase panels and cards.
+    let places = if (suffix == " MiB" && n.abs() < 10.) || (delta && suffix == " KiB") {
+        3
+    } else {
+        2
+    };
+    format!("{sign}{}{suffix}", decimal_places(n, lang, places))
 }
 
 pub fn summary(c: &Comparison, lang: Lang) -> String {
@@ -172,11 +196,8 @@ fn render(report: &Report<'_>, c: Option<&Comparison>, lang: Lang, default: Lang
     let b = report.b.data;
     let public = report.b.public.is_some();
     let synthetic = b.kind == Kind::Synthetic || a.is_some_and(|s| s.kind == Kind::Synthetic);
-    let label = if synthetic {
-        lang.t("report_demo_data")
-    } else {
-        lang.t("report_local_tag")
-    };
+    let pilot = report.is_pilot();
+    let label = origin(a, b, lang);
     let versions = if let Some(left) = a {
         format!("{} → {}", left.version, b.version)
     } else {
@@ -210,7 +231,7 @@ fn render(report: &Report<'_>, c: Option<&Comparison>, lang: Lang, default: Lang
         lang.t("report_measurements")
     )
     .unwrap();
-    if report.demo {
+    if report.fixture {
         nav.push_str(r##"<a href="#studio">Studio</a>"##)
     }
     write!(
@@ -226,19 +247,23 @@ fn render(report: &Report<'_>, c: Option<&Comparison>, lang: Lang, default: Lang
     } else {
         date(db, lang)
     };
+    let profile = if pilot {
+        lang.t("report_pilot_profile").to_owned()
+    } else {
+        format!(
+            "{} · {} · {} · {} · {}",
+            env.arch, env.lab_profile, env.scenario_id, env.channel, env.method_id
+        )
+    };
     let mut body = format!(
         r#"<header class="top"><div class="identity"><div class="origin"><span class="kicker">{heading}</span>
 <span class="tag {}">{label}</span></div>
 <h1>{} <span class="version">{}</span></h1>
-<p class="meta">{} · {} · {} · {} · {} · {}</p></div><div class="actions">"#,
+<p class="meta">{} · {}</p></div><div class="actions">"#,
         if synthetic { "demo" } else { "" },
         esc(&name),
         esc(&versions),
-        esc(&env.arch),
-        esc(&env.lab_profile),
-        esc(&env.scenario_id),
-        esc(&env.channel),
-        esc(&env.method_id),
+        esc(&profile),
         esc(&when)
     );
     if c.is_some() {
@@ -350,15 +375,24 @@ fn render(report: &Report<'_>, c: Option<&Comparison>, lang: Lang, default: Lang
             &[M::Program, M::User, M::Unknown],
         ),
     ];
+    let visible = |m: &M| {
+        if pilot {
+            // Keep a missing observation visible, including a rejected idle
+            // window. Other phases have no pilot measurement protocol.
+            pilot::METRICS.contains(m)
+        } else {
+            a.into_iter()
+                .chain([b])
+                .any(|s| s.runs.iter().any(|r| r.metrics.contains_key(m)))
+        }
+    };
     for &(key, keys) in groups {
+        if pilot && !keys.iter().any(visible) {
+            continue;
+        }
         write!(body, r#"<div class="group">{}</div>"#, lang.t(key)).unwrap();
         let mut displayed = false;
-        for &m in keys {
-            if !b.runs.iter().any(|r| r.metrics.contains_key(&m))
-                && !a.is_some_and(|s| s.runs.iter().any(|r| r.metrics.contains_key(&m)))
-            {
-                continue;
-            }
+        for &m in keys.iter().filter(|m| visible(m)) {
             displayed = true;
             body.push_str(&row(m, a, b, c, lang));
         }
@@ -370,6 +404,17 @@ fn render(report: &Report<'_>, c: Option<&Comparison>, lang: Lang, default: Lang
             )
             .unwrap();
         }
+    }
+    if pilot {
+        if let Some(ranges) = c.and_then(|comparison| pilot::launch_ranges(comparison, lang)) {
+            write!(body, r#"<div class="note"><b>{}</b></div>"#, esc(&ranges)).unwrap();
+        }
+        write!(
+            body,
+            r#"<div class="note">{}</div>"#,
+            lang.t("report_pilot_summary")
+        )
+        .unwrap();
     }
     write!(
         body,
@@ -391,11 +436,11 @@ fn render(report: &Report<'_>, c: Option<&Comparison>, lang: Lang, default: Lang
         )
         .unwrap();
     }
-    if report.demo {
+    if report.fixture {
         body.push_str(&plan_review(lang, report.top()));
     }
     body.push_str(&definitions::conditions(a, b, lang, public));
-    if public || report.demo {
+    if public || report.fixture {
         write!(
             body,
             r#"<section class="panel box"><h2>{}</h2>"#,
@@ -404,7 +449,7 @@ fn render(report: &Report<'_>, c: Option<&Comparison>, lang: Lang, default: Lang
         .unwrap();
         for (i, side) in report.a.into_iter().chain([report.b]).enumerate() {
             let mut label = format!("{} {}", esc(product(side.data)), esc(&side.data.version));
-            let (id, file) = if let Some(record) = side.public {
+            let (id, file) = if let Some(record) = side.public.filter(|_| !pilot) {
                 let id = record.id();
                 if report.site.is_some() {
                     label = format!(r#"<a href="{root}runs/{id}/{site_file}">{label}</a>"#);
@@ -418,7 +463,8 @@ fn render(report: &Report<'_>, c: Option<&Comparison>, lang: Lang, default: Lang
                 )
             } else {
                 let n = if report.reverse { 2 - i } else { i + 1 };
-                (side.data.id(), format!("{}v{n}.json", report.top()))
+                let id = side.public.map_or_else(|| side.data.id(), |p| p.id());
+                (id, format!("{}v{n}.json", report.top()))
             };
             write!(body,r#"<div class="line"><b>{label}</b><code>{id}</code><a href="{file}" download>↓ JSON</a></div>"#).unwrap();
         }
@@ -494,7 +540,11 @@ fn row(m: M, a: Option<&Series>, b: &Series, c: Option<&Comparison>, lang: Lang)
     write!(
         out,
         r#"</summary><div class="expanded" id="detail-{m}"><p>{}</p><p><code>{m}</code> · {}</p>"#,
-        definitions::definition(m, lang),
+        if pilot::is_view(b) {
+            pilot::definition(m, lang)
+        } else {
+            definitions::definition(m, lang)
+        },
         definitions::unit(m, lang)
     )
     .unwrap();
@@ -514,6 +564,7 @@ fn row(m: M, a: Option<&Series>, b: &Series, c: Option<&Comparison>, lang: Lang)
 }
 
 fn raw(s: &Series, m: M, stats: &Stats, lang: Lang) -> String {
+    let pilot = pilot::is_view(s);
     let mut out = format!(
         r#"<div><b>{} · n={}/{}</b><p>min–max &nbsp; {} – {}</p>"#,
         esc(&s.version),
@@ -523,9 +574,18 @@ fn raw(s: &Series, m: M, stats: &Stats, lang: Lang) -> String {
         value(m, stats.max.map(|x| x as f64), false, lang)
     );
     if !stats.eligible {
-        write!(out, "<p>{}</p>", lang.t("report_experimental")).unwrap()
+        write!(
+            out,
+            "<p>{}</p>",
+            lang.t(if pilot {
+                "report_web_short"
+            } else {
+                "report_experimental"
+            })
+        )
+        .unwrap()
     }
-    for t in &s.runs {
+    for (index, t) in s.runs.iter().enumerate() {
         let raw = t
             .metrics
             .get(&m)
@@ -533,7 +593,17 @@ fn raw(s: &Series, m: M, stats: &Stats, lang: Lang) -> String {
             .flatten()
             .map(|n| n.to_string())
             .unwrap_or_else(|| lang.t("report_not_measured").to_string());
-        write!(out,r#"<div class="line"><div><code>{}</code><br><small class="sub">{} {}</small></div><b>{raw}</b></div>"#,esc(&t.run_id),lang.t(&format!("status_{}",t.status.key())),esc(&t.issues.join(", "))).unwrap();
+        if pilot {
+            write!(
+                out,
+                r#"<div class="line"><span>{} {}</span><b>{raw}</b></div>"#,
+                lang.t("report_trial"),
+                index + 1
+            )
+            .unwrap();
+        } else {
+            write!(out,r#"<div class="line"><div><code>{}</code><br><small class="sub">{} {}</small></div><b>{raw}</b></div>"#,esc(&t.run_id),lang.t(&format!("status_{}",t.status.key())),esc(&t.issues.join(", "))).unwrap();
+        }
     }
     out.push_str("</div>");
     out

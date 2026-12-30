@@ -2,6 +2,7 @@
 
 | Input | Current route | Limit |
 | --- | --- | --- |
+| [7-Zip 26.06 and 26.07 x64](7ZIP.md) | Built-in comparison, source observations and offline reports | One Windows 11 pilot. Display only. The reader does not launch vendor installers |
 | Synthetic Cedar v1 JSON | Compare, budget, SQLite, report, plan review | Always blocked for packaging and real catalog export |
 | Cedar 1.0.0 and 1.1.0 | Built-in scenarios, scoped agent, Hyper-V pool | Dedicated provisioned guests required. No confirmed pilot yet |
 | Owned portable files | Review, x64 machine MSI, WiX source, optional Start menu shortcut and version registry value | Review each digest, use a separate guest for verification |
@@ -12,7 +13,7 @@
 
 ## Pilot backlog
 
-These are proposed comparisons only. No vendor software has been downloaded or measured for this repository.
+These cross-product comparisons are proposals. Two releases of one archiver have been measured in a separate Windows 11 pilot.
 
 | Category | Candidates | Reproducible task |
 | --- | --- | --- |
@@ -22,4 +23,4 @@ These are proposed comparisons only. No vendor software has been downloaded or m
 | Media | VLC, MPC-HC | Play the same self-authored silent clip at a fixed decode setting |
 | Browsers | Firefox, Brave | Load the same offline pages in clean profiles |
 
-A pilot needs two comparable products and two versions of at least one of them. Record the official distribution, rights, signature, digest, edition, objective readiness and category task before running. A new build of the same version has a new artifact identity.
+A cross-product pilot needs two comparable products and two versions of at least one of them. Record the official distribution, rights, signature, digest, edition, objective readiness and category task before running. A new build of the same version has a new artifact identity.

@@ -45,31 +45,44 @@ pub fn method(lang: Lang) -> String {
 }
 
 pub fn conditions(a: Option<&Series>, b: &Series, lang: Lang, public: bool) -> String {
+    let pilot = bloatmark_core::pilot::is_view(b);
     let mut out = format!(
         r#"<section id="method" class="panel"><div class="head"><h2>{}</h2></div><div class="content">
         <p>{}</p><p>{}</p>"#,
         lang.t("report_evidence"),
-        lang.t("report_aggregation"),
+        lang.t(if pilot {
+            "report_pilot_runs"
+        } else {
+            "report_aggregation"
+        }),
         lang.t("report_formula")
     );
+    if pilot {
+        for key in ["report_pilot_window", "report_pilot_scope"] {
+            write!(out, "<p>{}</p>", lang.t(key)).unwrap();
+        }
+    }
     if b.kind == bloatmark_core::Kind::Synthetic {
         write!(out, "<p>{}</p>", lang.t("report_synthetic")).unwrap();
     }
     out.push_str(r#"<div class="raw">"#);
     for s in a.into_iter().chain([b]) {
         let env = &s.environment;
-        let done = s
-            .runs
-            .iter()
-            .filter(|r| r.status == bloatmark_core::Status::Complete)
-            .count();
+        let coverage = if pilot {
+            format!("{} {}", s.runs.len(), lang.t("report_pilot_guests"))
+        } else {
+            let done = s
+                .runs
+                .iter()
+                .filter(|r| r.status == bloatmark_core::Status::Complete)
+                .count();
+            format!("{done}/{} {}", s.runs.len(), lang.t("report_complete"))
+        };
         write!(
             out,
-            r#"<div><b>{} {} · {done}/{} {}</b><p>{} · {} · {} · v{}</p><p>{} · {} · {}</p><code>SHA-256 · {}</code>"#,
-            esc(&s.app_id),
+            r#"<div><b>{} {} · {coverage}</b><p>{} · {} · {} · v{}</p><p>{} · {} · {}</p><code>SHA-256 · {}</code>"#,
+            esc(if pilot { super::product(s) } else { &s.app_id }),
             esc(&s.version),
-            s.runs.len(),
-            lang.t("report_complete"),
             esc(&env.arch),
             esc(&env.install_scope),
             esc(&env.channel),

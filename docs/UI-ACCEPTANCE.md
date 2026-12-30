@@ -1,6 +1,6 @@
 # Desktop acceptance
 
-The local Windows candidate uses Puff desktop 1.2. The original 1.1 kit remains a contract for the assets, measurement geometry and samples. The later horizontal layout is described in [Design](DESIGN.md). Check [Windows reproduction](WINDOWS-TESTS.md) for commands. These results cover the local build and synthetic examples.
+The local Windows candidate uses Puff desktop 1.2. The original 1.1 kit remains a contract for the assets, measurement geometry and samples. The later horizontal layout is described in [Design](DESIGN.md). Check [Windows reproduction](WINDOWS-TESTS.md) for commands. The following historical results cover the original Alpha 1 build and synthetic examples. See the [7-Zip study](7ZIP.md) for the later built-in comparison.
 
 ## UI workstreams
 

@@ -2,6 +2,7 @@
 //! Local series are assembled from validated guest inspections by the host.
 mod budget;
 mod metric;
+pub mod pilot;
 pub mod projection;
 mod stats;
 pub use budget::*;
@@ -213,7 +214,7 @@ fn read_metrics<'de, D: Deserializer<'de>>(d: D) -> std::result::Result<Measurem
     d.deserialize_map(MetricsVisitor)
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Trial {
     pub run_id: String,
@@ -242,7 +243,7 @@ fn present<'de, T: Deserialize<'de>, D: Deserializer<'de>>(
     T::deserialize(d).map(Some)
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Series {
     pub schema_version: u32,
@@ -281,6 +282,7 @@ impl Series {
         }
         let e = &self.environment;
         let local = self.kind == Kind::Local;
+        require(!pilot::reserved(self), "display-only pilot")?;
         require(valid_id(&self.app_id), "app_id")?;
         require(
             valid_version(&self.version)

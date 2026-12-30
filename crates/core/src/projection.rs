@@ -94,6 +94,15 @@ impl PublicSeries {
     }
     pub fn validate(&self) -> Result<()> {
         require(self.schema_version == 1, "unsupported public schema")?;
+        require(
+            !pilot::reserved_identity(
+                &self.app_id,
+                &self.method_id,
+                &self.scenario_id,
+                &self.artifact_sha256,
+            ),
+            "display-only pilot",
+        )?;
         // Product metadata must be onboarded explicitly before export.
         require(
             matches!(

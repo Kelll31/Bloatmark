@@ -38,6 +38,7 @@ pub fn render(
     c: Option<&Comparison>,
     lang: Lang,
 ) -> String {
+    let pilot = bloatmark_core::pilot::is_view(candidate);
     let mut html = format!(
         r#"<fieldset class="phases"><legend class="sr">{}</legend><div class="phase-grid">"#,
         esc(lang.t("browser_phase"))
@@ -56,6 +57,15 @@ pub fn render(
 <h2><span class="print-only">{name} · </span>{title}</h2>"#
         )
         .unwrap();
+        if pilot && matches!(m, M::ClosedResident | M::Program) {
+            write!(
+                html,
+                r#"</div><p class="note">{}</p></section>"#,
+                lang.t("report_pilot_omitted")
+            )
+            .unwrap();
+            continue;
+        }
         if let Some(row) = c.filter(|r| r.compatible).and_then(|r| r.metrics.get(&m)) {
             if let Some(delta) = row.delta {
                 let rel = relative(row, lang);
@@ -83,6 +93,16 @@ pub fn render(
                 .unwrap();
             }
         }
+        let (others, hint) = if pilot {
+            match m {
+                M::Download => (others, "report_pilot_download"),
+                M::Installed => (&[][..], "report_pilot_install"),
+                M::Resident => (others, "report_pilot_window"),
+                _ => (others, hint),
+            }
+        } else {
+            (others, hint)
+        };
         html.push_str(r#"</div><div class="readings">"#);
         if let Some(a) = base {
             reading(&mut html, a, Some("A"), m, others, lang);

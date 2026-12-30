@@ -33,7 +33,12 @@ pub(super) fn parts(k: Metric, value: f64, lang: Lang, delta: bool) -> (String, 
         Unit::BasisPoints if delta => (value / 100., lang.t("studio_unit_pp").trim()),
         Unit::BasisPoints => (value / 100., "%"),
     };
-    let display = if k.unit() == Unit::BasisPoints && value.fract() != 0. {
+    // At two decimals a 3 KiB change can disappear between two 1.91 MiB
+    // installers. Keep an extra decimal on small MiB values. Deltas below
+    // 1 MiB already use KiB (or bytes) above, including negative deltas.
+    let display = if (k.unit() == Unit::BasisPoints && value.fract() != 0.)
+        || (unit == "MiB" && n.abs() < 10. && n.fract() != 0.)
+    {
         let n = if delta && value > 0. {
             format!("+{n:.3}")
         } else {
@@ -106,6 +111,7 @@ pub(super) fn date(record: &Record, lang: Lang) -> String {
 pub(super) fn short(k: Metric, lang: Lang) -> &'static str {
     match k {
         Metric::Resident => lang.t("browser_idle_ram"),
+        Metric::Commit => lang.t("browser_commit_short"),
         Metric::Installed => lang.t("browser_allocated"),
         Metric::Program => lang.t("browser_residue"),
         Metric::ClosedResident => lang.t("browser_after_close"),
@@ -126,8 +132,11 @@ pub(super) fn caption(k: Metric, lang: Lang) -> &'static str {
     }
 }
 
-pub(super) fn definition(k: Metric, lang: Lang) -> &'static str {
+pub(super) fn definition(k: Metric, lang: Lang, pilot: bool) -> &'static str {
     use Metric::*;
+    if pilot {
+        return bloatmark_core::pilot::definition(k, lang);
+    }
     lang.t(match k {
         Download => "report_def_download",
         Installed => "report_def_install",
@@ -144,8 +153,16 @@ pub(super) fn definition(k: Metric, lang: Lang) -> &'static str {
     })
 }
 
-pub(super) fn source(k: Metric, lang: Lang) -> &'static str {
+pub(super) fn source(k: Metric, lang: Lang, pilot: bool) -> &'static str {
     use Metric::*;
+    if pilot {
+        return match k {
+            Download => "MSI · x64",
+            Installed => r"C:\Program Files\7-Zip",
+            Launch => "7zFM.exe · WM_NULL",
+            _ => "7zFM.exe",
+        };
+    }
     lang.t(match k {
         Download => "browser_source_artifact",
         Installed | Program | User | Unknown => "browser_source_disk",

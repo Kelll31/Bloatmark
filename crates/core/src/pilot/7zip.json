@@ -1,0 +1,82 @@
+{
+  "date": "2026-12-30",
+  "method": "seven-msi-pilot-v1",
+  "profile": "win11-eval-x64-4vcpu-8gib-offline-clean-7zfm-30s-120s-v1",
+  "schema_version": 1,
+  "versions": [
+    {
+      "download_bytes": 2003456,
+      "msi_sha256": "6dc822569e777d9a3ecd5ffcbc22b55600af87e6c5d9810a64e8566cf5a4af9f",
+      "runs": [
+        {
+          "first_launch_us": 707868,
+          "idle_cpu_bp": 0,
+          "idle_private_commit_bytes": 4956160,
+          "idle_private_ws_bytes": 2301952,
+          "idle_read_bytes": 0,
+          "idle_write_bytes": 0,
+          "installed_allocated_bytes": 6115696,
+          "pair": 1
+        },
+        {
+          "first_launch_us": 6672780,
+          "idle_cpu_bp": 0,
+          "idle_private_commit_bytes": 4988928,
+          "idle_private_ws_bytes": 2330624,
+          "idle_read_bytes": 0,
+          "idle_write_bytes": 0,
+          "installed_allocated_bytes": 6115696,
+          "pair": 2
+        },
+        {
+          "first_launch_us": 3428131,
+          "idle_cpu_bp": 0,
+          "idle_private_commit_bytes": 4866048,
+          "idle_private_ws_bytes": 2252800,
+          "idle_read_bytes": 0,
+          "idle_write_bytes": 0,
+          "installed_allocated_bytes": 6115696,
+          "pair": 3
+        }
+      ],
+      "version": "26.06"
+    },
+    {
+      "download_bytes": 2006528,
+      "msi_sha256": "0b3eed0aafd44d1a22052d84f487ab563fc05ba46260c3181436f2b9f4c3b82b",
+      "runs": [
+        {
+          "first_launch_us": 733401,
+          "idle_cpu_bp": 0,
+          "idle_private_commit_bytes": 4841472,
+          "idle_private_ws_bytes": 2265088,
+          "idle_read_bytes": 0,
+          "idle_write_bytes": 0,
+          "installed_allocated_bytes": 6123888,
+          "pair": 1
+        },
+        {
+          "first_launch_us": 684707,
+          "idle_cpu_bp": 0,
+          "idle_private_commit_bytes": 4841472,
+          "idle_private_ws_bytes": 2228224,
+          "idle_read_bytes": 0,
+          "idle_write_bytes": 0,
+          "installed_allocated_bytes": 6123888,
+          "pair": 2
+        },
+        {
+          "first_launch_us": 695249,
+          "idle_cpu_bp": 0,
+          "idle_private_commit_bytes": 5214208,
+          "idle_private_ws_bytes": 2523136,
+          "idle_read_bytes": 0,
+          "idle_write_bytes": 0,
+          "installed_allocated_bytes": 6123888,
+          "pair": 3
+        }
+      ],
+      "version": "26.07"
+    }
+  ]
+}

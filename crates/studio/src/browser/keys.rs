@@ -1,8 +1,8 @@
 //! Keyboard actions mirror the independent checkboxes and report links.
 //! Native text input retains its own editing and IME behavior.
 use super::{
-    Dialog, Focus, Message, Notice, QUERY, SCROLL, State,
-    index::{HEADLINES, fields},
+    Dialog, Focus, Message, Notice, QUERY, SCROLL, State, Workspace,
+    index::{fields, headlines},
     model::{Changes, PAGE, Stage, highlight},
 };
 use crate::{Route, ui::Ui};
@@ -62,9 +62,13 @@ impl State {
             Route::Index | Route::Compare | Route::Report if data.rows.is_empty() => {
                 let mut keys = Vec::new();
                 if self.loader.is_some() {
-                    keys.extend([Focus::Folder, Focus::Lab, Focus::Workspace]);
-                } else {
-                    keys.extend([Focus::Workspace, Focus::Lab]);
+                    keys.extend([Focus::Folder, Focus::Lab]);
+                }
+                if self.workspace_target().is_some() {
+                    keys.push(Focus::Workspace);
+                }
+                if self.loader.is_none() {
+                    keys.push(Focus::Lab);
                 }
                 keys.push(Focus::Method);
                 keys
@@ -79,7 +83,7 @@ impl State {
                         Focus::Reset,
                     ]);
                 }
-                keys.extend(fields(data.metric).map(|(key, _)| Focus::Sort(key)));
+                keys.extend(fields(data.metric, self.is_pilot()).map(|(key, _)| Focus::Sort(key)));
                 if data.visible.is_empty() {
                     keys.push(Focus::Clear);
                 }
@@ -104,7 +108,9 @@ impl State {
                         keys.extend(data.report_keys().into_iter().map(Focus::Detail));
                     }
                 }
-                keys.push(Focus::Workspace);
+                if self.workspace_target().is_some() {
+                    keys.push(Focus::Workspace);
+                }
                 if self.loader.is_some() {
                     keys.push(Focus::Folder);
                 }
@@ -137,7 +143,13 @@ impl State {
                 keys.extend([Focus::Copy, Focus::Method]);
                 keys
             }
-            Route::Compare if data.comparison.is_none() => vec![Focus::Back],
+            Route::Compare if data.comparison.is_none() => {
+                let mut keys = vec![Focus::Back];
+                if self.workspace_target() == Some(Workspace::Pilot) {
+                    keys.push(Focus::Workspace);
+                }
+                keys
+            }
             Route::Compare => {
                 let mut keys = Vec::new();
                 if data.comparison.as_ref().is_some_and(|cmp| cmp.compatible) {
@@ -156,11 +168,13 @@ impl State {
                 if let Some(metric) = data.comparison.as_ref().and_then(highlight) {
                     keys.push(Focus::Highlight(metric));
                 }
-                keys.extend([
-                    Focus::Inspect(Stage::Closed),
-                    Focus::Inspect(Stage::Uninstall),
-                    Focus::Method,
-                ]);
+                if !self.is_pilot() {
+                    keys.extend([
+                        Focus::Inspect(Stage::Closed),
+                        Focus::Inspect(Stage::Uninstall),
+                    ]);
+                }
+                keys.push(Focus::Method);
                 keys
             }
             _ => Vec::new(),
@@ -171,13 +185,13 @@ impl State {
         let data = self.data();
         use Message as M;
         Some(match self.focus {
-            Focus::Metric => M::Metric(cycle(&HEADLINES, &data.metric, reverse)?),
+            Focus::Metric => M::Metric(cycle(headlines(self.is_pilot()), &data.metric, reverse)?),
             Focus::Profile => M::Profile(cycle_optional(&data.profiles, &data.profile, reverse)),
             Focus::Scenario => {
                 M::Scenario(cycle_optional(&data.scenarios, &data.scenario, reverse))
             }
             Focus::Changes => M::Changes(cycle(&Changes::ALL, &data.changes, reverse)?),
-            Focus::Phase => M::Phase(cycle_optional(&Stage::ALL, &data.phase, reverse)),
+            Focus::Phase => M::Phase(cycle_optional(data.stages(), &data.phase, reverse)),
             _ => return None,
         })
     }
@@ -211,7 +225,7 @@ impl State {
             Focus::Stage(stage) => M::SetMetric(stage.metrics()[0]),
             Focus::Detail(metric) => M::Detail(metric),
             Focus::Side(side) => M::Side(side),
-            Focus::Workspace => M::Workspace(!self.synthetic),
+            Focus::Workspace => M::Workspace(self.workspace_target()?),
             Focus::Folder => M::Load(None),
             Focus::Lab => M::Route(Route::Lab),
             Focus::Filters => M::Filters,
@@ -288,20 +302,29 @@ impl State {
         let data = self.data();
         let control = modifiers.command();
         if let Key::Character(c) = key {
-            let code = c.to_ascii_lowercase();
-            if control && code == "o" && self.loader.is_some() {
+            // Iced routes logical characters here. Support the same physical
+            // shortcut positions with the Russian keyboard layout selected.
+            let code = c.to_lowercase();
+            if control && matches!(code.as_str(), "o" | "щ") && self.loader.is_some() {
                 return Some(M::Load(None));
             }
             if self.route == Route::Index
                 && !data.rows.is_empty()
-                && (code == "/" || (control && code == "f"))
+                && (code == "/" || (control && matches!(code.as_str(), "f" | "а")))
             {
                 return Some(M::Focus(Focus::Query));
             }
-            if self.route == Route::Report && data.current.is_some() && control && code == "s" {
+            if self.route == Route::Report
+                && data.current.is_some()
+                && control
+                && matches!(code.as_str(), "s" | "ы")
+            {
                 return Some(M::Export);
             }
-            if self.route == Route::Compare && data.comparison.is_some() && !control && code == "x"
+            if self.route == Route::Compare
+                && data.comparison.is_some()
+                && !control
+                && matches!(code.as_str(), "x" | "ч")
             {
                 return Some(M::Swap);
             }
@@ -356,14 +379,16 @@ impl State {
                     Focus::Stage(stage) => stage,
                     _ => Stage::of(data.report),
                 };
-                let index = Stage::ALL.iter().position(|&s| s == current)?;
+                let stages = data.stages();
+                let index = stages.iter().position(|&s| s == current)?;
+                let len = stages.len();
                 let position = match code {
                     Named::Home => 0,
-                    Named::End => 4,
-                    Named::ArrowLeft => (index + 4) % 5,
-                    _ => (index + 1) % 5,
+                    Named::End => len - 1,
+                    Named::ArrowLeft => (index + len - 1) % len,
+                    _ => (index + 1) % len,
                 };
-                Some(M::Focus(Focus::Stage(Stage::ALL[position])))
+                Some(M::Focus(Focus::Stage(stages[position])))
             }
             Named::ArrowUp | Named::ArrowDown | Named::Home | Named::End
                 if self.route == Route::Index =>

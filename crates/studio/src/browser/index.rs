@@ -1,10 +1,10 @@
 use super::{
-    Focus, Message as M, SCROLL, State, View,
+    Focus, Message as M, SCROLL, State, View, Workspace,
     controls::{
         app_mark, band, compact, icon_action, input, meter, picker, ring, scroll, styled, tag,
     },
     format,
-    model::{Collection, PAGE, Sort, Stage},
+    model::{Collection, PAGE, PILOT_METRICS, Sort, Stage},
 };
 use crate::{
     Route,
@@ -16,7 +16,7 @@ use iced::{
     widget::{column, container, row, space, tooltip},
 };
 
-pub(super) const HEADLINES: [Metric; 6] = [
+const HEADLINES: [Metric; 6] = [
     Metric::Resident,
     Metric::Installed,
     Metric::Cpu,
@@ -24,6 +24,10 @@ pub(super) const HEADLINES: [Metric; 6] = [
     Metric::Download,
     Metric::ClosedResident,
 ];
+
+pub(super) fn headlines(pilot: bool) -> &'static [Metric] {
+    if pilot { &PILOT_METRICS } else { &HEADLINES }
+}
 
 fn checkbox(ui: Ui, chosen: bool) -> View<'static> {
     let content: View<'static> = if chosen {
@@ -68,12 +72,16 @@ fn filter_options(ui: Ui, values: &[String], profile: bool) -> Vec<(Option<Strin
 }
 
 /// Active and secondary columns always describe distinct metrics.
-pub(super) fn fields(metric: Metric) -> [(Sort, u16); 6] {
+pub(super) fn fields(metric: Metric, pilot: bool) -> [(Sort, u16); 6] {
     use Sort::*;
     let mut rest = [
         Metric::Installed,
         Metric::Cpu,
-        Metric::Program,
+        if pilot {
+            Metric::Launch
+        } else {
+            Metric::Program
+        },
         Metric::Resident,
     ]
     .into_iter()
@@ -119,10 +127,13 @@ fn sort_label(ui: Ui, data: &Collection, key: Sort, focus: Focus) -> View<'stati
 fn row_value(ui: Ui, data: &Collection, id: usize, key: Sort) -> View<'static> {
     let record = &data.rows[id];
     match key {
-        Sort::Name => row![app_mark(ui, 23.), ui.bold(record.name()).color(ui.p.blue)]
-            .align_y(Center)
-            .spacing(8)
-            .into(),
+        Sort::Name => row![
+            app_mark(ui, 23., record.is_pilot()),
+            ui.bold(record.name()).color(ui.p.blue)
+        ]
+        .align_y(Center)
+        .spacing(8)
+        .into(),
         Sort::Version if record.series.version.len() > 12 => {
             let detail = container(ui.mono(&record.series.version).size(12).width(310))
                 .padding(8)
@@ -163,7 +174,7 @@ fn row_value(ui: Ui, data: &Collection, id: usize, key: Sort) -> View<'static> {
 
 fn table_line(ui: Ui, data: &Collection, index: Option<usize>, focus: Focus) -> View<'static> {
     let mut cells = row![].align_y(Center).spacing(12).width(Fill);
-    for (field, weight) in fields(data.metric) {
+    for (field, weight) in fields(data.metric, data.is_pilot()) {
         let item = match index {
             Some(id) => row_value(ui, data, id, field),
             None => sort_label(ui, data, field, focus),
@@ -268,18 +279,20 @@ impl State {
                 ))
                 .push(ui.text(pieces.join("   /   ")).size(12).color(ui.p.muted));
         }
-        let mode = ui.t(if self.synthetic {
-            "browser_local"
-        } else {
-            "browser_open_demo"
-        });
         line = line.push(space().width(Fill));
         if !data.rows.is_empty() {
-            line = line.push(
-                ui.button(mode, Kind::Ghost)
-                    .style(styled(ui, Kind::Ghost, self.focus == Focus::Workspace))
-                    .on_press(M::Workspace(!self.synthetic)),
-            );
+            if let Some(target) = self.workspace_target() {
+                let mode = ui.t(if target == Workspace::Local {
+                    "browser_local"
+                } else {
+                    "browser_pilot_open"
+                });
+                line = line.push(
+                    ui.button(mode, Kind::Ghost)
+                        .style(styled(ui, Kind::Ghost, self.focus == Focus::Workspace))
+                        .on_press(M::Workspace(target)),
+                );
+            }
             if self.loader.is_some() {
                 line = line.push(
                     ui.button(ui.t("browser_open"), Kind::Secondary)
@@ -291,8 +304,82 @@ impl State {
         container(line).width(Fill).center_y(52).into()
     }
 
-    /// A preview of the bundled pair stays separate from local search
-    /// and is computed from exactly the same two public projections.
+    /// The empty catalog previews the exact built-in measurements without
+    /// merging them into the operator's catalog or falling back to fixtures.
+    fn pilot_preview(&self, ui: Ui) -> View<'static> {
+        let title = row![app_mark(ui, 23., true), ui.bold("7-Zip")]
+            .spacing(8)
+            .align_y(Center);
+        let Some(pilot) = &self.pilot else {
+            return column![
+                title.push(tag(ui, ui.t("browser_pilot_pending"), ui.p.muted)),
+                ui.text(ui.t("browser_pilot_wait")).color(ui.p.muted),
+            ]
+            .spacing(12)
+            .width(Fill)
+            .into();
+        };
+        let title = title
+            .push(tag(ui, ui.t("browser_pilot_badge"), ui.p.blue))
+            .push(space().width(Fill))
+            .push(
+                ui.button(ui.t("browser_pilot_open"), Kind::Primary)
+                    .style(styled(ui, Kind::Primary, self.focus == Focus::Workspace))
+                    .on_press(M::Workspace(Workspace::Pilot)),
+            );
+        let a = &pilot.rows[0];
+        let b = &pilot.rows[1];
+        let mut preview = column![title, space().height(4)].width(Fill).spacing(5);
+        let headers = row![
+            ui.text(ui.t("report_metric"))
+                .size(12)
+                .color(ui.p.muted)
+                .width(Fill),
+            ui.mono(a.version())
+                .size(12)
+                .color(ui.p.blue)
+                .align_x(Right)
+                .width(92),
+            ui.mono(b.version())
+                .size(12)
+                .color(ui.p.gold)
+                .align_x(Right)
+                .width(92),
+        ]
+        .align_y(Center)
+        .spacing(10);
+        preview = preview.push(headers).push(ui.rule());
+        for metric in [
+            Metric::Installed,
+            Metric::Launch,
+            Metric::Resident,
+            Metric::Cpu,
+        ] {
+            let value = |r: &super::model::Record| {
+                ui.mono(format::display(metric, r.median(metric), ui.lang, false))
+                    .width(92)
+                    .align_x(Right)
+                    .size(12)
+            };
+            preview = preview.push(
+                row![
+                    ui.text(format::short(metric, ui.lang)).width(Fill),
+                    value(a),
+                    value(b)
+                ]
+                .align_y(Center)
+                .spacing(10),
+            );
+        }
+        preview
+            .push(
+                ui.text(ui.t("browser_pilot_preview"))
+                    .size(12)
+                    .color(ui.p.muted),
+            )
+            .into()
+    }
+
     pub(super) fn starting_point(&self, ui: Ui) -> View<'static> {
         let compact = compact(ui);
         let mut actions = row![].align_y(Center).spacing(10);
@@ -302,7 +389,11 @@ impl State {
                     ui,
                     "list",
                     ui.t("browser_open"),
-                    Kind::Primary,
+                    if self.pilot_available() {
+                        Kind::Secondary
+                    } else {
+                        Kind::Primary
+                    },
                     self.focus == Focus::Folder,
                 )
                 .on_press_maybe((!self.reading).then_some(M::Load(None))),
@@ -337,62 +428,7 @@ impl State {
                     .color(ui.p.muted),
             );
         }
-        let title = row![
-            app_mark(ui, 23.),
-            ui.bold("Cedar"),
-            tag(ui, ui.t("report_demo_data"), ui.p.gold),
-            space().width(Fill),
-            ui.button(ui.t("browser_open_demo"), Kind::Secondary)
-                .style(styled(ui, Kind::Secondary, self.focus == Focus::Workspace))
-                .on_press(M::Workspace(true))
-        ]
-        .spacing(8)
-        .align_y(Center);
-        let a = &self.demo.rows[0];
-        let b = &self.demo.rows[1];
-        let mut preview = column![title, space().height(4)].width(Fill).spacing(5);
-        let headers = row![
-            ui.text(ui.t("report_metric"))
-                .size(12)
-                .color(ui.p.muted)
-                .width(Fill),
-            ui.mono(a.version())
-                .size(12)
-                .color(ui.p.blue)
-                .align_x(Right)
-                .width(92),
-            ui.mono(b.version())
-                .size(12)
-                .color(ui.p.gold)
-                .align_x(Right)
-                .width(92),
-        ]
-        .align_y(Center)
-        .spacing(10);
-        preview = preview.push(headers).push(ui.rule());
-        for metric in [
-            Metric::Installed,
-            Metric::Resident,
-            Metric::Cpu,
-            Metric::Program,
-        ] {
-            let value = |r: &super::model::Record| {
-                ui.mono(format::display(metric, r.median(metric), ui.lang, false))
-                    .width(92)
-                    .align_x(Right)
-                    .size(12)
-            };
-            preview = preview.push(
-                row![
-                    ui.text(format::short(metric, ui.lang)).width(Fill),
-                    value(a),
-                    value(b)
-                ]
-                .align_y(Center)
-                .spacing(10),
-            );
-        }
-        let side = container(preview)
+        let side = container(self.pilot_preview(ui))
             .width(Length::FillPortion(46))
             .padding([12, 16])
             .style(move |_| band(ui));
@@ -425,7 +461,7 @@ impl State {
                 ui.text(if stage == Stage::Closed {
                     ui.t("browser_guide_closed")
                 } else {
-                    format::definition(k, ui.lang)
+                    format::definition(k, ui.lang, false)
                 })
                 .color(ui.p.muted)
                 .size(12)
@@ -463,7 +499,7 @@ impl State {
             self.focus == Focus::Query,
             c.visible.first().copied().map(M::Report),
         );
-        let metrics = HEADLINES
+        let metrics = headlines(self.is_pilot())
             .iter()
             .map(|&k| (k, format::short(k, ui.lang).to_owned()))
             .collect();
@@ -654,11 +690,11 @@ impl State {
         if inline {
             page = page.push(self.tray(ui)).push(self.summary(ui));
         }
-        let demo = self.synthetic;
+        let workspace = self.workspace;
         let results = scroll(ui, page)
             .id(SCROLL)
             .height(Fill)
-            .on_scroll(move |v| M::Scrolled(demo, v.absolute_offset().y));
+            .on_scroll(move |v| M::Scrolled(workspace, v.absolute_offset().y));
         if inline {
             results.into()
         } else {
@@ -675,11 +711,17 @@ mod tests {
     use super::*;
     #[test]
     fn no_repeated_metrics_on_any_layout() {
-        for metric in HEADLINES {
+        for (pilot, &metric) in [false, true]
+            .into_iter()
+            .flat_map(|pilot| headlines(pilot).iter().map(move |m| (pilot, m)))
+        {
             let mut seen = std::collections::BTreeSet::new();
-            for (field, _) in fields(metric) {
+            for (field, _) in fields(metric, pilot) {
                 if let Sort::Value(k) = field {
                     assert!(seen.insert(k));
+                    if pilot {
+                        assert!(PILOT_METRICS.contains(&k));
+                    }
                 }
             }
             assert!(seen.contains(&metric));

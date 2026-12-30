@@ -11,7 +11,7 @@ Use `bloatmark public export` with local series IDs, then `bloatmark index build
 | `v1/badges/{public_id}.svg` | Installed allocation median or “Not measured”, with local provenance and no lab approval. See [offline reports](WEB.md). |
 | `runs/{public_id}/index.html` | Report for that public document |
 | `compare/{id_a}/{id_b}/index.html` | Neighbouring observations within one product and matching profile |
-| `demo/index.html` | Separate synthetic example with a visible DEMO mark |
+| `demo/index.html` | [Separate 7-Zip pilot](7ZIP.md) with its own methodology, outside `v1/series/` |
 
 The exporter is the only supported source of catalog data. It allowlists product and scenario IDs. It omits free-form names, host IDs, VM IDs, paths, command lines, registry contents, process identifiers, logs and raw payloads. Counters retain their original units. The optional time series is limited to one complete trial per release. Missing samples never create synthetic zeroes.
 

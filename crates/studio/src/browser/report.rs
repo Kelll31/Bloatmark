@@ -16,9 +16,9 @@ use iced::{
 
 pub(super) const DETAIL: &str = "browser-detail";
 
-fn steps(ui: Ui, current: Stage, focus: Focus) -> View<'static> {
+fn steps(ui: Ui, stages: &[Stage], current: Stage, focus: Focus) -> View<'static> {
     let mut bar = row![].align_y(Center).width(Fill);
-    for stage in Stage::ALL {
+    for &stage in stages {
         let active = stage == current;
         let color = if active { ui.p.text } else { ui.p.muted };
         let group = row![
@@ -185,7 +185,7 @@ impl State {
         let identity = row![
             back,
             ui.icon("arrow", 14., ui.p.muted),
-            app_mark(ui, 34.),
+            app_mark(ui, 34., r.is_pilot()),
             ui.title(r.name()),
             badge(ui, r.version())
         ]
@@ -294,13 +294,14 @@ impl State {
             ))
             .push(self.detail_action(ui, k))
             .push(ui.rule())
-            .push(ui.bold(format::source(k, ui.lang)).size(12))
+            .push(ui.bold(format::source(k, ui.lang, r.is_pilot())).size(12))
             .push(
-                ui.text(format::definition(k, ui.lang))
+                ui.text(format::definition(k, ui.lang, r.is_pilot()))
                     .size(12)
                     .color(ui.p.muted),
             );
         let note = match Stage::of(k) {
+            _ if r.is_pilot() => "browser_pilot_summary",
             Stage::Closed => "browser_closed_hint",
             Stage::Running => "browser_no_process_hint",
             Stage::Uninstall => "browser_uninstall_hint",
@@ -339,6 +340,18 @@ impl State {
         .spacing(8)
         .align_y(Center);
         let mut footer = column![ui.text(info).size(12).color(ui.p.muted), actions].spacing(3);
+        if r.is_pilot() {
+            footer = footer.push(
+                ui.mono(format!("MSI SHA-256   {}", r.series.artifact_sha256))
+                    .size(11)
+                    .color(ui.p.muted),
+            );
+            footer = footer.push(
+                ui.text(ui.t("browser_pilot_limits"))
+                    .size(12)
+                    .color(ui.p.muted),
+            );
+        }
         if r.series.version.len() > 12 {
             footer = footer.push(ui.mono(&r.series.version).size(11));
         }
@@ -402,7 +415,7 @@ impl State {
         .align_y(Center);
         column![
             self.report_header(ui, record),
-            steps(ui, Stage::of(k), self.focus),
+            steps(ui, data.stages(), Stage::of(k), self.focus),
             space().height(10),
             body,
             ui.rule(),

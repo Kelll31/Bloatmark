@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+The desktop, command-line example and offline pages now compare [7-Zip 26.06 and 26.07](docs/7ZIP.md). The data comes from six fresh Windows 11 guests. Use `demo --fixture cedar` for the separate synthetic database, training plan and budget checks. Previously published Alpha 1 packages are unchanged.
+
 ## [0.1.0-alpha.1](https://github.com/Kelll31/Bloatmark/releases/tag/v0.1.0-alpha.1) · 2026-12-30
 
 First public alpha for Windows x64. Use the [Alpha 1 installer](docs/ALPHA1-MSI.md) or extract the portable archive, then choose **Open demo**. Cedar measurements are synthetic. The MSI and EXEs have no Authenticode signature.

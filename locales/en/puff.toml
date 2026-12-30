@@ -35,7 +35,6 @@ puff_discard_hint = "Your changes in Studio will be lost. Return to the plan to 
 puff_quit = "Discard and exit"
 puff_stay = "Stay"
 puff_back = "Back"
-puff_demo = "Open demo"
 puff_local = "Local"
 puff_origin = "Source"
 puff_privacy = "Works offline. No telemetry or automatic uploads. Public exports omit local paths, private files and command lines."

@@ -1,16 +1,22 @@
 //! The export carries only the public projection and statistics computed
 //! from it. A folder picker avoids accidentally replacing an existing report.
-use super::model::Collection;
-use bloatmark_core::{Kind, Metric, projection::PublicSeries, summarize};
+use super::model::{Collection, PILOT_METRICS};
+use bloatmark_core::{Kind, Metric, pilot, projection::PublicSeries, summarize};
 use serde_json::json;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
 pub(super) fn export(series: &PublicSeries, parent: &Path) -> Result<String, ()> {
-    series.validate().map_err(|_| ())?;
+    // Only the two exact, embedded projections may take the display-only
+    // path. Loading an exported file still goes through the local validator.
+    let pilot = pilot::is_pilot(series);
+    if !pilot {
+        series.validate().map_err(|_| ())?;
+    }
     let id = series.id();
     let view = series.view();
     let metrics = Metric::for_kind(series.kind)
+        .filter(|key| !pilot || PILOT_METRICS.contains(key))
         .map(|key| {
             json!({
                 "name":key,"unit":key.unit(),"phase":key.phase(),
@@ -18,13 +24,19 @@ pub(super) fn export(series: &PublicSeries, parent: &Path) -> Result<String, ()>
             })
         })
         .collect::<Vec<_>>();
-    let origin = if series.kind == Kind::Synthetic {
+    let origin = if pilot {
+        "bundled-pilot"
+    } else if series.kind == Kind::Synthetic {
         "DEMO"
     } else {
         "local"
     };
-    let document = json!({"schema_version":1,"provenance":origin,"projection_id":id,
+    let mut document = json!({"schema_version":1,"provenance":origin,"projection_id":id,
         "series":series,"metrics":metrics});
+    if pilot {
+        document["report_only"] = true.into();
+        document["method_id"] = pilot::METHOD.into();
+    }
     let mut copy = tempfile::NamedTempFile::new_in(parent).map_err(|_| ())?;
     serde_json::to_writer_pretty(&mut copy, &document).map_err(|_| ())?;
     copy.write_all(b"\n").map_err(|_| ())?;

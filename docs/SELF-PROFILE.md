@@ -13,7 +13,9 @@ target/release/bloatmark.exe lab self-profile --screen report --lang ru --second
 target/release/bloatmark.exe lab self-profile --screen studio --seconds 6 --gpu --out out/studio-counters
 ```
 
-Use `index`, `report`, `compare`, `lab` or `studio` and 1–300 seconds. The command renders a hidden Iced window with a synthetic workspace. It requests pixels from that window alone. The compositor returns the first and repeated frames before interval sampling. The observer writes the final image to `frame.png` and data to `self-profile.json`. PNG compression and file writes are outside the observation interval. A regular desktop launch has no profiling timer.
+Use `index`, `report`, `compare`, `lab` or `studio` and 1–300 seconds. The hidden Iced window uses the same bundled examples as the desktop. The `content` field identifies the input. Report and Compare show the [7-Zip study](7ZIP.md) with `bundled_7zip_pilot`. Index starts with `empty_index`. Lab and Studio retain `synthetic_workspace`. This measures Bloatmark's renderer. It never launches 7-Zip. Compare profiles only when the screen, input, settings and environment match.
+
+The observer requests pixels from that window alone. The compositor returns the first and repeated frames before interval sampling. The observer writes the final image to `frame.png` and data to `self-profile.json`. PNG compression and file writes are outside the observation interval. A regular desktop launch has no profiling timer.
 
 The outer record uses `kind = "desktop_self_profile"`. Both `startup` and `interval` contain process reports as described below. `startup.frames.first_frame_us` starts at entry into the measurement function, after command parsing. OS process creation, login, display scan-out and physical input latency are outside this figure. `startup.frames.warm_render_us` measures another readback in the same process. A repeated process launch is a separate observation. `animation_updates` counts advancement of the animation clock. Counted updates do not measure display refresh rate.
 

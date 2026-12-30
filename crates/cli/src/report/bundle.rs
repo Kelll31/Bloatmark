@@ -1,7 +1,7 @@
 //! Generate all directions and languages from the same immutable input.
 //! Site pages use the public DTO for every outward-facing identifier and date.
 use super::{DEMO_PLAN, Lang, Result, Series, files, image_name, pack, pages, render, visual};
-use bloatmark_core::{compare, projection::PublicSeries};
+use bloatmark_core::{compare, pilot, projection::PublicSeries};
 use std::path::Path;
 
 /// Fonts are optional for a detached HTML file. Emit the approved faces and
@@ -52,7 +52,8 @@ impl Side<'_> {
 pub(super) struct Report<'a> {
     pub a: Option<Side<'a>>,
     pub b: Side<'a>,
-    pub demo: bool,
+    /// Only the explicit Cedar exercise has a synthetic packaging plan.
+    pub fixture: bool,
     /// Relative path to the root of a generated site, if part of a site.
     pub site: Option<&'a str>,
     pub reverse: bool,
@@ -60,6 +61,10 @@ pub(super) struct Report<'a> {
 }
 
 impl Report<'_> {
+    pub fn is_pilot(&self) -> bool {
+        self.b.public.is_some_and(pilot::is_pilot)
+    }
+
     pub fn top(&self) -> &'static str {
         if self.reverse { "../" } else { "" }
     }
@@ -119,12 +124,14 @@ impl Report<'_> {
         }
         if self.site.is_none() {
             fonts(dir)?;
+        }
+        if self.site.is_none() && !self.is_pilot() {
             // A standalone index comparison has no surrounding /v1/ tree.
             for record in self.a.into_iter().chain([self.b]).filter_map(|s| s.public) {
                 files::json(&dir.join(format!("series/{}.json", record.id())), record)?;
             }
         }
-        if self.demo {
+        if self.fixture {
             for decision in [pack::Decision::Include, pack::Decision::Exclude] {
                 let mut plan = pack::Plan::parse(DEMO_PLAN)?;
                 plan.decide(
@@ -150,14 +157,14 @@ impl Report<'_> {
     }
 }
 
-pub fn write(dir: &Path, a: Option<&Series>, b: &Series, lang: Lang, demo: bool) -> Result<()> {
+pub fn write(dir: &Path, a: Option<&Series>, b: &Series, lang: Lang, fixture: bool) -> Result<()> {
     Report {
         a: a.map(|data| Side { data, public: None }),
         b: Side {
             data: b,
             public: None,
         },
-        demo,
+        fixture,
         site: None,
         reverse: false,
         suggestion: None,
@@ -165,24 +172,26 @@ pub fn write(dir: &Path, a: Option<&Series>, b: &Series, lang: Lang, demo: bool)
     .write(dir, lang)
 }
 
-pub fn site_demo(dir: &Path, a: &Series, b: &Series, lang: Lang) -> Result<()> {
-    files::write(&dir.join("v1.json"), bloatmark_core::DEMO_A)?;
-    files::write(&dir.join("v2.json"), bloatmark_core::DEMO_B)?;
-    Report {
-        a: Some(Side {
-            data: a,
-            public: None,
-        }),
-        b: Side {
-            data: b,
-            public: None,
-        },
-        demo: true,
-        site: Some("../"),
-        reverse: false,
-        suggestion: None,
+/// Use the same embedded records for the standalone and catalog examples.
+/// Only the redacted projections go on disk. They are outside the lab-v1
+/// index and are never imported into either of the local databases.
+pub fn pilot_comparison(
+    dir: &Path,
+    records: &[PublicSeries; 2],
+    lang: Lang,
+    site: bool,
+) -> Result<()> {
+    // Both records and their order must match before we create any files.
+    // The reverse direction links back to these same v1/v2 projections.
+    if pilot::seven_zip() != Some(records) {
+        return Err(crate::Failure::incomplete(
+            lang.t("report_pilot_unavailable"),
+        ));
     }
-    .write(dir, lang)
+    let [a, b] = records;
+    files::json(&dir.join("v1.json"), a)?;
+    files::json(&dir.join("v2.json"), b)?;
+    projected_pair(dir, a, b, lang, site.then_some("../"))
 }
 
 pub fn public_comparison(
@@ -191,6 +200,16 @@ pub fn public_comparison(
     right: &PublicSeries,
     lang: Lang,
     site: bool,
+) -> Result<()> {
+    projected_pair(dir, left, right, lang, site.then_some("../../../"))
+}
+
+fn projected_pair(
+    dir: &Path,
+    left: &PublicSeries,
+    right: &PublicSeries,
+    lang: Lang,
+    site: Option<&str>,
 ) -> Result<()> {
     Report {
         a: Some(Side {
@@ -201,8 +220,8 @@ pub fn public_comparison(
             data: &right.view(),
             public: Some(right),
         },
-        demo: false,
-        site: site.then_some("../../../"),
+        fixture: false,
+        site,
         reverse: false,
         suggestion: None,
     }
@@ -221,10 +240,32 @@ pub fn public_report(
             data: &record.view(),
             public: Some(record),
         },
-        demo: false,
+        fixture: false,
         site: Some("../../"),
         reverse: false,
         suggestion,
     }
     .write(dir, lang)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bloatmark_core::projection::{Catalog, Publisher};
+
+    #[test]
+    fn pilot_export_rejects_relabelled_examples_before_writing() {
+        let records = [bloatmark_core::DEMO_A, bloatmark_core::DEMO_B].map(|data| {
+            let mut record = Catalog.project(&Series::parse_demo(data).unwrap()).unwrap();
+            record.app_id = pilot::APP_ID.to_owned();
+            record.method_id = pilot::METHOD.to_owned();
+            record
+        });
+        let out = tempfile::tempdir().unwrap();
+        for site in [false, true] {
+            let failure = pilot_comparison(out.path(), &records, Lang::En, site).unwrap_err();
+            assert_eq!(failure.code, 4);
+            assert_eq!(out.path().read_dir().unwrap().count(), 0);
+        }
+    }
 }

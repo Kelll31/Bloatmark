@@ -36,10 +36,25 @@
 
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/compare-en.png">
-  <img src="docs/images/compare-en.gif" alt="Cedar demo. Reversing the comparison changes disk usage from +25% to −20%. The newer version uses 10% more idle RAM, with a median of 88 MiB across three trials.">
+  <img src="docs/images/compare-en.gif" alt="7-Zip 26.06 and 26.07 on Windows 11. Swapping the baseline changes the installer difference from +3 KiB to −3 KiB.">
 </picture>
 
-The demo compares two versions of Cedar and shows what each leaves behind after uninstall. Open a row to inspect individual trials. Use Studio to review which changes belong in a deployment package.
+### 7-Zip on Windows 11
+
+Three clean virtual machines per release. Each ran the official x64 MSI and opened an empty folder in the 7-Zip File Manager. The download grew by **3 KiB**. See [the measurements and their limits](docs/7ZIP.md).
+
+| 7-Zip x64 | 26.06 | 26.07 | Change |
+| --- | ---: | ---: | ---: |
+| Offline MSI | 1.911 MiB | 1.914 MiB | +3 KiB |
+| Space allocated on NTFS | 5.832 MiB | 5.84 MiB | +8 KiB |
+| First window response | 3428 ms | 695 ms | −2733 ms |
+| Private working set | 2.195 MiB | 2.16 MiB | −36 KiB |
+
+The first launch of 26.06 took **0.71 s, 6.67 s and 3.43 s** across three guests. With this much variation, a median alone cannot establish a speedup.
+
+Open **Compare 7-Zip** in a build from this checkout. Select a metric to inspect the individual observations. Press **X** to swap A and B. The report uses the first launch after each clean install and 120 seconds of idle measurements. A dash means no usable observation.
+
+**The published Alpha 1 downloads above include the earlier synthetic demo.** Use the [source build](#from-source) for the 7-Zip comparison.
 
 ### Try Bloatmark Alpha 1
 
@@ -48,18 +63,7 @@ The MSI and Windows executables are unsigned. Check the [MSI checksum](https://g
 - **MSI** · Run the installer with administrator approval. Open **Bloatmark** or **Bloatmark Studio** from Start. Save projects and imported objects to a writable folder.
 - **Portable ZIP** · Extract the whole archive into a writable folder. The demo runs offline without installation or administrator privileges.
 
-Open **bloatmark.exe** and choose **Open demo**. Select Cedar 1.1.0, open **Compare** and press **X** to switch the baseline. Open **bloatmark-studio.exe** for the separate 14-entry plan exercise. Both applications work offline. **START.html** also links to the prebuilt report, catalog and recognition gallery.
-
-| Cedar DEMO | 1.0.0 | 1.1.0 | Change |
-| --- | ---: | ---: | ---: |
-| Installed allocation | 100 MiB | 125 MiB | +25% |
-| Private working set | 80 MiB | 88 MiB | +10% |
-| Private commit | 120 MiB | 144 MiB | +20% |
-| Startup entries | 0 | 1 | +1 |
-| Program files after removal | 0 MiB | 3 MiB | +3 MiB |
-| Retained user data | 2 MiB | 2 MiB | 0 |
-
-All six rows are synthetic. Reversing the disk comparison gives −20%. The newer version's three resident samples are 87, 88 and 89 MiB. Neither version has after-close observations. A dash means unavailable.
+Open **bloatmark.exe** and choose **Open demo** to try the original sample. Use **bloatmark-studio.exe** for the separate 14-entry plan exercise. Both applications work offline. **START.html** also links to the prebuilt report, catalog and recognition gallery.
 
 ### From source
 
@@ -69,27 +73,23 @@ Install rustup, MSVC Build Tools and a Windows SDK. The workspace pins Rust in `
 cargo run --locked --no-default-features -- demo --out out/demo
 ```
 
-Open `out/demo/index.html` from disk. Each export requires a new directory. The supplied plan has three entries and one undecided preset. Even after review it has no installable payload.
+Open `out/demo/index.html` from disk. Each export requires a new directory. No installer runs and no VM is needed to view the embedded results. Start the native reader or build the local site with the following commands.
 
 ```console
 cargo run --locked
-cargo run --locked -- studio open out/demo/plan.json
-cargo run --locked -- compare out/demo/v1.json out/demo/v2.json --json
-cargo run --locked -- budget check --base out/demo/v1.json --candidate out/demo/v2.json --rules budgets.toml --json
-cargo run --locked -- plan lint out/demo/plan.json --json
 cargo run --locked -- index build --out out/site
 ```
 
-The example budget intentionally exits **5** for disk and startup. Lint exits **6** while the plan is blocked. Run `cargo run --release --locked -- lab self-profile --screen report --seconds 5 --out out/self` to measure the desktop's own process on Windows.
+The [CLI guide](docs/DATA.md) covers the separate synthetic exercise, including package plans and budget checks. Run `cargo run --release --locked -- lab self-profile --screen report --seconds 5 --out out/self` to measure the desktop's own process on Windows.
 
 ### A desktop for reviewing evidence
 
-![Cedar plan in Studio](docs/images/studio-en.png)
+![Training plan in Studio](docs/images/studio-en.png)
 
 The Rust desktop uses Iced with tiny-skia by default. Build with `cargo build --release --locked -p bloatmark --features gpu` for the optional hardware renderer. The same typed calculations power the CLI, native views and static HTML. The desktop and offline pages use a horizontal workspace. English, Russian and Spanish are bundled.
 
 1. Check the [support matrix](docs/SUPPORT.md) and run `bloatmark doctor --json`. A local demo or self-profile needs no VM.
-2. See [the Windows lab guide](docs/LAB.md) for controlled measurements. This alpha runs only the bundled Cedar test recipes in dedicated Hyper-V guests. The lab does not yet support testing other applications.
+2. See [the Windows lab guide](docs/LAB.md) for controlled measurements. The built-in lab runs fixed test recipes in dedicated Hyper-V guests. The 7-Zip measurements were collected separately. The app cannot run an arbitrary installer.
 3. For an owned portable payload, read [packaging](docs/PACKAGING.md) and [Studio](docs/STUDIO.md). Package creation and lifecycle verification are separate operations. Test installation, repair, upgrade and removal separately for each MSI. Record its SHA-256 with the results.
 
 ### Contribute

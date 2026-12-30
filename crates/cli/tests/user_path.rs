@@ -1,4 +1,4 @@
-use bloatmark_core::{DEMO_A, DEMO_B, DEMO_PLAN};
+use bloatmark_core::{DEMO_A, DEMO_B, DEMO_PLAN, compare, pilot};
 use serde_json::{Value, json};
 use std::fs;
 use std::path::Path;
@@ -28,7 +28,19 @@ fn run(cwd: &Path, cmd: &[&str], expected: i32) -> Value {
 fn from_empty_directory_to_reviewed_plan_and_db_report() {
     let tmp = tempfile::tempdir().unwrap();
     let path = tmp.path();
-    let demo = run(path, &["demo", "--out", "пример", "--lang", "ru"], 0);
+    let demo = run(
+        path,
+        &[
+            "demo",
+            "--fixture",
+            "cedar",
+            "--out",
+            "пример",
+            "--lang",
+            "ru",
+        ],
+        0,
+    );
     assert_eq!(demo["kind"], "synthetic");
     assert_eq!(demo["plan"]["status"], "review_required");
     let ids = demo["series"].as_array().unwrap();
@@ -124,7 +136,7 @@ fn from_empty_directory_to_reviewed_plan_and_db_report() {
     );
     assert!(!path.join("public").exists());
     assert!(!path.join(".bloatmark").exists());
-    run(path, &["demo", "--out", "пример"], 2);
+    run(path, &["demo", "--fixture", "cedar", "--out", "пример"], 2);
     assert_eq!(fs::read(path.join("пример/plan.json")).unwrap(), DEMO_PLAN);
 }
 
@@ -134,11 +146,18 @@ fn no_network_and_multilingual_static_output() {
     let p = dir.path();
     run(p, &["index", "build", "--out", "site"], 0);
     let root = fs::read_to_string(p.join("site/index.html")).unwrap();
-    assert!(root.contains("No measurements yet") && !root.contains("125 MiB"));
+    assert!(root.contains("No local measurements yet") && !root.contains("125 MiB"));
+    let available = pilot::seven_zip().is_some();
+    assert_eq!(root.contains("href=\"demo/index.html\""), available);
+    assert_eq!(p.join("site/demo").exists(), available);
+    assert!(!root.contains("Cedar"));
+    linked_pages(&p.join("site"));
     let products: Value =
         serde_json::from_slice(&fs::read(p.join("site/v1/products.json")).unwrap()).unwrap();
     assert_eq!(products["products"], json!([]));
     let hits = run(p, &["index", "search", "site", "cedar"], 0);
+    assert_eq!(hits["results"], json!([]));
+    let hits = run(p, &["index", "search", "site", "7-zip"], 0);
     assert_eq!(hits["results"], json!([]));
     for name in [
         "index.html",
@@ -152,6 +171,9 @@ fn no_network_and_multilingual_static_output() {
         "changes/index.html",
         "methods/lab-v1/index.html",
     ] {
+        if !available && name.starts_with("demo/") {
+            continue;
+        }
         let html = fs::read_to_string(p.join("site").join(name)).unwrap();
         assert!(html.contains("default-src 'none'"));
         assert!(!html.contains("[missing]"), "{name}");
@@ -175,7 +197,8 @@ fn no_network_and_multilingual_static_output() {
             );
         }
         if name.starts_with("demo/") {
-            assert!(html.contains("DEMO") && html.contains("125 MiB") && html.contains("f03"));
+            assert!(html.contains("7-Zip") && html.contains(pilot::METHOD));
+            assert!(!html.contains("Cedar") && !html.contains("plan.json"));
             assert!(html.contains(if name.contains("alternate") {
                 "Сравнение версий"
             } else if name.ends_with("es.html") {
@@ -185,10 +208,125 @@ fn no_network_and_multilingual_static_output() {
             }));
         }
     }
-    for file in ["badge.svg", "comparison.svg"] {
-        let svg = fs::read_to_string(p.join("site/demo").join(file)).unwrap();
-        assert!(svg.contains("DEMO") && !svg.contains("<script"));
+    if available {
+        for file in ["badge.svg", "comparison.svg"] {
+            let svg = fs::read_to_string(p.join("site/demo").join(file)).unwrap();
+            assert!(svg.contains("7-Zip") && !svg.contains("<script"));
+        }
     }
+}
+
+#[test]
+fn default_demo_never_substitutes_training_data_or_imports_a_pilot() {
+    let tmp = tempfile::tempdir().unwrap();
+    let p = tmp.path();
+    run(p, &["demo", "--fixture", "unknown", "--out", "original"], 2);
+    assert!(!p.join("original").exists());
+    let Some([a, b]) = pilot::seven_zip() else {
+        for &lang in bloatmark_i18n::Lang::all() {
+            let result = run(p, &["demo", "--lang", lang.code(), "--out", "example"], 4);
+            assert_eq!(result["error"], lang.t("report_pilot_unavailable"));
+        }
+        assert!(!p.join("example").exists());
+        assert!(!p.join(".bloatmark").exists());
+        return;
+    };
+
+    let result = run(p, &["demo", "--out", "example", "--lang", "en"], 0);
+    assert_eq!(result["kind"], "pilot");
+    assert_eq!(result["report_only"], true);
+    assert_eq!(result["method_id"], pilot::METHOD);
+    assert_eq!(result["series"], json!([a.id(), b.id()]));
+    assert!(result.get("plan").is_none() && result.get("database").is_none());
+    run(p, &["index", "build", "--out", "site", "--lang", "en"], 0);
+    linked_pages(&p.join("example"));
+    linked_pages(&p.join("site"));
+    for folder in ["example", "site/demo"] {
+        let out = p.join(folder);
+        for name in [
+            "plan.json",
+            "lint.json",
+            "plan-include.json",
+            "plan-exclude.json",
+            "demo.sqlite",
+            "series",
+        ] {
+            assert!(!out.join(name).exists(), "unexpected {folder}/{name}");
+        }
+        for (name, record) in [("v1.json", a), ("v2.json", b)] {
+            assert_eq!(
+                fs::read(out.join(name)).unwrap(),
+                serde_json::to_vec_pretty(record).unwrap()
+            );
+        }
+        for (prefix, left, right) in [("", a, b), ("reverse", b, a)] {
+            let dir = out.join(prefix);
+            let mut expected = compare(&left.view(), &right.view());
+            assert!(expected.compatible);
+            assert_eq!(json!(expected)["report_only"], true);
+            expected.base_id = left.id();
+            expected.candidate_id = right.id();
+            assert_eq!(
+                fs::read(dir.join("comparison.json")).unwrap(),
+                serde_json::to_vec_pretty(&expected).unwrap()
+            );
+            for (file, suffix, lang) in [
+                ("index.html", "", bloatmark_i18n::Lang::En),
+                ("alternate.html", ".ru", bloatmark_i18n::Lang::Ru),
+                ("es.html", ".es", bloatmark_i18n::Lang::Es),
+            ] {
+                let html = fs::read_to_string(dir.join(file)).unwrap();
+                let card = fs::read_to_string(dir.join(format!("comparison{suffix}.svg"))).unwrap();
+                let badge = fs::read_to_string(dir.join(format!("badge{suffix}.svg"))).unwrap();
+                for text in [&html, &card, &badge] {
+                    assert!(text.contains("7-Zip") && text.contains(&right.version));
+                    for absent in [
+                        "Cedar",
+                        "DEMO",
+                        "lab-v1",
+                        "plan.json",
+                        "<script",
+                        "[missing]",
+                        "NaN",
+                        "agent_sha256",
+                        "control_sha256",
+                    ] {
+                        assert!(
+                            !text.contains(absent),
+                            "{folder}/{prefix}/{file} contains {absent}"
+                        );
+                    }
+                }
+                assert!(html.contains(&format!("{} → {}", left.version, right.version)));
+                assert!(html.contains(lang.t("report_pilot_scope")));
+                assert!(html.contains(lang.t("report_pilot_runs")));
+                assert!(html.contains(&pilot::launch_ranges(&expected, lang).unwrap()));
+                assert!(html.contains("WM_NULL") && html.contains("PrivateWorkingSetSize"));
+                assert!(
+                    html.contains(&left.artifact_sha256) && html.contains(&right.artifact_sha256)
+                );
+                assert_eq!(html.matches(r#"class="measurement""#).count(), 8);
+                assert!(!html.contains("<polyline") && !html.contains("id=\"studio\""));
+                assert!(card.contains(lang.t("report_pilot_tag")) && card.contains(pilot::METHOD));
+                assert!(badge.contains(lang.t("report_pilot_short")));
+            }
+        }
+    }
+
+    // A public display record cannot enter either database, even under
+    // its correct content-addressed index filename.
+    run(p, &["series", "import", "example/v1.json"], 2);
+    run(p, &["compare", "example/v1.json", "example/v2.json"], 2);
+    let forged = p.join("input/v1/series");
+    fs::create_dir_all(&forged).unwrap();
+    fs::copy(
+        p.join("example/v1.json"),
+        forged.join(format!("{}.json", a.id())),
+    )
+    .unwrap();
+    run(p, &["index", "build", "input", "--out", "forged"], 2);
+    assert!(!p.join("forged").exists() && !p.join(".bloatmark").exists());
+    run(p, &["demo", "--out", "example"], 2);
 }
 
 #[test]
@@ -556,7 +694,19 @@ fn language_choices_change_display_without_changing_json_data() {
     let mut expected = None;
     for &l in bloatmark_i18n::Lang::all() {
         let folder = format!("demo-{l}");
-        run(dir, &["demo", "--out", &folder, "--lang", l.code()], 0);
+        run(
+            dir,
+            &[
+                "demo",
+                "--fixture",
+                "cedar",
+                "--out",
+                &folder,
+                "--lang",
+                l.code(),
+            ],
+            0,
+        );
         let html = fs::read_to_string(dir.join(&folder).join("index.html")).unwrap();
         assert!(html.contains(&format!(r#"<html lang="{l}""#)));
         assert!(html.contains(l.t("report_comparison")) && !html.contains("[missing]"));
@@ -638,7 +788,7 @@ fn linked_pages(dir: &Path) {
 fn reverse_pair_uses_new_base_and_shared_memory_scale() {
     let dir = tempfile::tempdir().unwrap();
     let base = dir.path();
-    run(base, &["demo", "--out", "report"], 0);
+    run(base, &["demo", "--fixture", "cedar", "--out", "report"], 0);
     let demo = base.join("report");
     linked_pages(&demo);
     let reverse: Value =
@@ -699,7 +849,19 @@ fn reverse_pair_uses_new_base_and_shared_memory_scale() {
 fn percentage_points_and_partial_memory_agree_across_offline_exports() {
     let dir = tempfile::tempdir().unwrap();
     let p = dir.path();
-    run(p, &["demo", "--out", "original", "--lang", "en"], 0);
+    run(
+        p,
+        &[
+            "demo",
+            "--fixture",
+            "cedar",
+            "--out",
+            "original",
+            "--lang",
+            "en",
+        ],
+        0,
+    );
     let html = fs::read_to_string(p.join("original/index.html")).unwrap();
     assert!(html.contains("+0.05 pp"));
     assert!(!html.contains("+16.67%"));

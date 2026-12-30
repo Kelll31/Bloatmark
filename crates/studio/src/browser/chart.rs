@@ -64,7 +64,9 @@ pub(super) fn trace(
                     .then_some((i + 1, value))
             })
             .collect();
-        let explanation = ui.t(if synthetic {
+        let explanation = ui.t(if record.is_pilot() {
+            "browser_pilot_chart"
+        } else if synthetic {
             "browser_demo_null"
         } else {
             "browser_lab_null"

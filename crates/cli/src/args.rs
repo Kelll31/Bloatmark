@@ -26,15 +26,23 @@ pub struct Cli {
     pub command: Command,
 }
 
+#[derive(Clone, Copy, clap::ValueEnum)]
+pub enum DemoFixture {
+    Cedar,
+}
+
 #[derive(Subcommand)]
 pub enum Command {
     Languages,
     /// Inspect capabilities without changing the machine.
     Doctor,
-    /// Generate a self-contained synthetic comparison, SQLite file and plan.
+    /// Generate the offline comparison of two measured 7-Zip releases.
     Demo {
         #[arg(long, default_value = "out/demo")]
         out: PathBuf,
+        /// Select an explicit synthetic training fixture with a SQLite database and plan.
+        #[arg(long, value_enum)]
+        fixture: Option<DemoFixture>,
     },
     /// Compare synthetic files or stored series IDs.
     Compare {

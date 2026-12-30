@@ -4,6 +4,7 @@
 
 | Stage | Available in this tree | Evidence still needed |
 | --- | --- | --- |
+| Bundled pilot | [7-Zip 26.06 and 26.07](7ZIP.md) on clean Windows 11 guests, with a reversible desktop comparison and an offline report | Repeat on independent hardware. No claim of lab-v1 verification |
 | M0 · reproducible pair | Cedar v1 inputs, typed observations, medians, CLI, budget gates, standalone reports, plan export and blocking. The reversed comparison uses the new denominator | Synthetic pair only |
 | M1 · Windows collection | Guest sampler, paired scheduling, own Cedar fixtures, Windows process and NTFS checks | First enrolled disposable guest through S0–S6 |
 | M2 · Lab | Host capability report, control and experiment planning, evidence validation, checkpoint flow, leases and fault tests | Hyper-V restart and recovery with independent clean guests |
@@ -15,11 +16,11 @@
 
 ## Desktop
 
-The owner selected the horizontal Puff desktop 1.2. The window, CLI and authoring tools are Rust. The reader and editor use Iced 0.14, tiny-skia by default and optional wgpu/DX12. A separate command-line build omits the GUI. Offline reports, the public catalog and the contributor gallery are static local documents. No service is required for the synthetic example. [Architecture](ARCHITECTURE.md) and [renderer decision](decisions/0002-desktop.md) cover the boundaries.
+The owner selected the horizontal Puff desktop 1.2. The window, CLI and authoring tools are Rust. The reader and editor use Iced 0.14, tiny-skia by default and optional wgpu/DX12. A separate command-line build omits the GUI. Offline reports, the public catalog and the contributor gallery are static local documents. The embedded comparison needs no service, administrator access or internet connection. [Architecture](ARCHITECTURE.md) and [renderer decision](decisions/0002-desktop.md) cover the boundaries.
 
-The supplied Puff 1.1 manifest has 122 matching entries. The standalone design HTML matches the archive copy. Reference scripts are inputs only. The Rust suite exercises the original measurements and silhouettes. Current visual checks use both themes, three languages, horizontal workspaces and the current layout. English, Russian and Spanish each supply 915 validated messages. The same English award graphics and shareable snippets appear across locales.
+The supplied Puff 1.1 manifest has 122 matching entries. The standalone design HTML matches the archive copy. Reference scripts are inputs only. The Rust suite exercises the original measurements and silhouettes. Current visual checks use both themes, three languages, horizontal workspaces and the current layout. English, Russian and Spanish use matching message keys and placeholders. The same English award graphics and shareable snippets appear across locales.
 
-## Local validation
+## Original Alpha 1 validation
 
 * On Windows 11 Pro x64 build 26300.10251, Rust 1.101.0, MSVC 14.44 and SDK 10.0.22621.0 the all-feature workspace suite passed 202 tests. Five long-running or fixture-specific tests are opt-in. The fixture writer was run separately. Both configurations passed all ten user-path tests with those synthetic records. All 56 release Studio tests passed, including the three large or graphical cases. F1 opens the contribution guide from either entry point and returns to the previous view in each language.
 * Formatting, all-target Clippy with warnings denied, standalone CLI Clippy, brand-tool checks and the cached cargo-deny check passed. Duplicate transitive packages are still reported as warnings. [Hosted checks](https://github.com/Kelll31/Bloatmark/actions/workflows/checks.yml) are reported separately. GUI verification covers Windows only.
@@ -31,4 +32,4 @@ The supplied Puff 1.1 manifest has 122 matching entries. The standalone design H
 
 The local doctor found the Hyper-V provider, Windows Installer, MakeAppx and SQLite. No enrollment directory or Bloatmark Hyper-V socket service was present. A three-repetition dry run scheduled six jobs. The dry run did not provision guests or install applications. Separate, offline Hyper-V guests were subsequently provisioned to verify two native MSI upgrade paths on Windows 11 Enterprise Evaluation x64. No test product was installed on the host. The installer trials do not provide control or experiment measurements for the public catalog. The demo, simulated transports, self-profiles, test evidence and fictional contributor records remain separate from public measured data.
 
-The next independent milestone is a clean control and experiment on explicitly enrolled disposable guests. See [the lab boundary](LAB.md). Bloatmark code and [original artwork](LICENSING.md) use the [MIT license](../LICENSE). Fonts and third-party components keep their own terms. The portable alpha contains synthetic examples. It does not publish measurements, profiles or guest configuration. The Windows executables are unsigned.
+The next independent milestone is a clean control and experiment on explicitly enrolled disposable guests. See [the lab boundary](LAB.md). Bloatmark code and [original artwork](LICENSING.md) use the [MIT license](../LICENSE). Fonts and third-party components keep their own terms. The published Alpha 1 contains the original synthetic comparison. The source tree adds a 7-Zip pilot for viewing locally. Guest configuration and raw records remain private. The bundled comparison stays outside the public catalog. The Windows executables are unsigned.

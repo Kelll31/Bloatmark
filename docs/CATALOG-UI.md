@@ -4,17 +4,17 @@ Run `cargo run --locked -- index open` from the workspace. A bundled `site` open
 
 ## Try a comparison without a lab
 
-1. The empty catalog offers a local export folder, Lab and a Cedar preview. Choose **Open demo** in the preview. The two Cedar releases are synthetic examples bundled with the Rust core. Opening them starts no installer or virtual machine.
-2. Select Cedar 1.1.0 by its name. Under **Running**, look for 88 MiB of idle private working set. Its three trial values are 87, 88 and 89 MiB. **Source values** lists the exact counters and trial status.
-3. Select **Closed**. The demonstration contains no observations after closing. A dash means unavailable. It cannot establish that the process exited.
-4. Choose **Compare** and confirm 1.0.0 as A and 1.1.0 as B. Installed allocation changes by +25 MiB, or +25%. Idle CPU changes by +0.05 percentage points. Press **X**. With 1.1.0 as the baseline, the disk change becomes −25 MiB, or −20%.
-5. Return to **Index** and choose **Local index**. The two catalogs keep independent selections, searches and scroll positions for the lifetime of the window.
+1. Choose **Compare 7-Zip** in the empty catalog. The two measured releases open together in Compare. This uses the [bundled pilot](7ZIP.md) without installing 7-Zip or starting a VM.
+2. Open a row to inspect the separate observations. Each version has three fresh Windows guests. Repeat launches in one guest do not count as separate guests.
+3. Select **Download** and inspect the x64 installers. Version 26.06 is 2,003,456 bytes and 26.07 is 2,006,528 bytes. Press **X**. With the new release as the baseline, the difference changes from +3 KiB to −3 KiB.
+4. Installed space is NTFS allocation under the program folder. Closed-window and post-uninstall measurements are absent for this pair. A dash means unavailable.
+5. Return to **Index** and choose **Local index**. The local collection retains its own search and selection. Choosing **Compare 7-Zip** again restores the original order of the two releases.
 
 ## Open local measurements
 
-In the CLI-launched catalog, press **Ctrl+O** or drop an export directory containing `v1/series/`. The CLI reader checks file names, digests and the public schema. The whole selection is validated before it replaces the previous catalog. A failed or cancelled import leaves the existing catalog intact. Accidentally dropping a DEMO file cannot add a synthetic series to the local results.
+In the CLI-launched catalog, press **Ctrl+O** or drop an export directory containing `v1/series/`. The CLI reader checks file names, digests and the public schema. The whole selection is validated before it replaces the previous catalog. A failed or cancelled import leaves the existing catalog intact. Dropping either a training file or an exported 7-Zip report cannot add a record to the local catalog.
 
-The reader accepts only products and scenarios admitted by `PublicSeries::validate`. Local measurements carry an unverified label. Neither an eligible sample count nor a matching profile provides independent verification.
+For a folder import the reader accepts only products and scenarios admitted by `PublicSeries::validate`. Local measurements carry an unverified label. Neither an eligible sample count nor a matching profile provides independent verification.
 
 Search matches all words across the app ID, version, date, architecture, digest, method, profile, scenario, scope, channel and collector version. Use **Filters** to select a profile or scenario and require three usable observations for the active metric. The count of eligible releases refers to that metric. A pair still needs compatible conditions.
 
@@ -23,6 +23,8 @@ Use a column heading to sort. A numeric heading changes the active metric. Searc
 Check a release to pin it and use its name to open the report. The first pinned release is A. Pinning a third asks which slot to replace. Filtering keeps the two selections, even if a selected release leaves the visible result set. Reloading a catalog retains matching public projection IDs.
 
 ## Read the report
+
+The full lab-v1 report has five phases. The [7-Zip pilot](7ZIP.md) shows only the eight measured metrics. It counts allocated space in the installed program folder and uses the first responsive window after setup.
 
 | Phase | What to inspect |
 | --- | --- |
@@ -34,9 +36,9 @@ Check a release to pin it and use its name to open the report. The first pinned 
 
 Choose a metric in the left table. The right inspector shows the median across complete trials without quality flags. Its fish appears only beside the measured private working set. The range and `n` use the same observations. The table uses IEC byte units up to GiB. Very large or small numbers use scientific notation. The underlying counters retain their original units in **Source values**. Partial, failed, flagged and missing observations stay visible there.
 
-When available, a time plot comes from one complete trial identified by its public ordinal. It uses elapsed time from the corresponding observation window. The table lists every sample, 12 per page. The current schema validates two windows of 120 intervals each and rejects invalid timing. With no trace, up to five trial totals or summaries appear as separate bars. The UI never joins these trial summaries into a time series.
+When available, a time plot comes from one complete trial identified by its public ordinal. It uses elapsed time from the corresponding observation window. The table lists every sample, 12 per page. The lab-v1 schema validates two windows of 120 intervals each and rejects invalid timing. With no trace, up to five trial totals or summaries appear as separate bars. The UI never joins these trial summaries into a time series.
 
-Public projections omit process names, process IDs, private trial identifiers and machine paths. The inspector describes the aggregate counters. No process names, startup targets or timelines are inferred. See [the measurement method](METHOD.md).
+Public projections omit process names, process IDs, private trial identifiers and machine paths. The pilot states the exact process under observation in the method notes. The inspector describes the aggregate counters. No process names, startup targets or timelines are inferred. See [the measurement method](METHOD.md).
 
 **Export report** or **Ctrl+S** opens a folder picker. A new local JSON file contains `schema_version`, `provenance`, `projection_id`, the validated public `series` and per-metric `metrics` summaries. A duplicate target gains a numeric suffix. Existing files are preserved. This report is a document for inspection. Use the public export directory to populate Index.
 
@@ -63,7 +65,7 @@ Filter by phase or direction. **Largest % first** orders comparable relative cha
 | `←` / `→`, `Home` / `End` in Report | Move the phase focus, then activate with `Enter` or `Space` |
 | `↑` / `↓` in Report | Inspect the preceding or following metric |
 | `Ctrl+S` | Export the current report |
-| `X` | Swap the two releases in Compare |
+| `X` or `Ч` | Swap the two releases in Compare |
 | `Esc` | Dismiss a dialog or notice, clear a query, or return to Index |
 
 ## Offline checks

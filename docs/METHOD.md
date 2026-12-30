@@ -1,5 +1,7 @@
 # lab-v1 · counting resources
 
+The built-in [7-Zip comparison](7ZIP.md) uses a separate pilot method. This document describes the controlled lab-v1 procedure.
+
 A series is tied to one artifact SHA-256, one scenario and one environment. Each trial has a distinct control. Compare only matching image, host, VM profile, OS, collector, scenario, architecture, installation scope, channel, login, network, coverage and method. The current allowlist has one lab product. Cross-product equivalence is pending a common category recipe.
 
 ## Timeline

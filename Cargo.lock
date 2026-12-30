@@ -416,6 +416,7 @@ dependencies = [
 name = "bloatmark-packaging"
 version = "0.1.0-alpha.1"
 dependencies = [
+ "bloatmark-core",
  "bloatmark-lab",
  "cab",
  "msi",

@@ -34,9 +34,24 @@
   <a href="README.md">English</a> · <a href="README.ru.md">Русский</a> · <b>Español</b>
 </p>
 
-![Comparación de dos versiones de Cedar](docs/images/compare-es.png)
+![Comparación de 7-Zip 26.06 y 26.07 en Windows 11](docs/images/compare-es.png)
 
-La demo compara dos versiones de Cedar para Windows y muestra qué archivos quedan tras la desinstalación. Abre una fila para consultar las mediciones de cada prueba. En Studio puedes elegir qué cambios incluir en el paquete de instalación.
+## 7-Zip en Windows 11
+
+Para cada versión instalamos el MSI oficial x64 en tres máquinas virtuales limpias y abrimos una carpeta vacía en el administrador de archivos de 7-Zip. El instalador aumentó **3 KiB**. Consulta las [mediciones y sus límites](docs/7ZIP.md).
+
+| 7-Zip x64 | 26.06 | 26.07 | Cambio |
+| --- | ---: | ---: | ---: |
+| Instalador MSI | 1,911 MiB | 1,914 MiB | +3 KiB |
+| Espacio asignado en NTFS | 5,832 MiB | 5,84 MiB | +8 KiB |
+| Primera respuesta de la ventana | 3428 ms | 695 ms | −2733 ms |
+| Memoria privada residente | 2,195 MiB | 2,16 MiB | −36 KiB |
+
+El primer inicio de 26.06 tardó **0,71 s, 6,67 s y 3,43 s** en las tres máquinas. Con tanta variación, la mediana por sí sola no demuestra una mejora de velocidad.
+
+En la compilación de este código, pulsa **Comparar 7-Zip**. Selecciona una métrica para ver las mediciones individuales. Pulsa **X** para invertir A y B. El informe incluye el primer inicio tras cada instalación limpia y 120 segundos en reposo. Una raya indica que falta una medición válida.
+
+**La versión Alpha 1 publicada en los enlaces anteriores incluye la demo sintética original.** Para ver los resultados de 7-Zip, [compila el código fuente](#compilación).
 
 ## Primer uso de Alpha 1
 
@@ -47,23 +62,12 @@ El MSI y los ejecutables no tienen firma Authenticode. Comprueba el [SHA-256 del
 
 | Archivo | Acción |
 | --- | --- |
-| **bloatmark.exe** | Abre la demo y elige Cedar 1.1.0. En la comparación pulsa **X** para invertir A y B |
+| **bloatmark.exe** | Abre la demo original. En la comparación pulsa **X** para invertir A y B |
 | **bloatmark-studio.exe** | Abre un ejercicio de 14 entradas, revisa `app/preset.json` y guarda una copia |
 | **START.es.html** | Consulta el informe, la tarjeta SVG, el catálogo y los perfiles de ejemplo |
 | **bloatmark-community.exe** | Utilidades de consola para colaboradores y responsables del proyecto |
 
 **Alt+L** permite elegir español, inglés o ruso. **Alt+T** cambia el tema. **Alt+M** abre el menú de herramientas. El escritorio utiliza Rust, Iced y tiny-skia en una disposición horizontal. La compilación con `--features gpu` admite aceleración DirectX 12.
-
-| Cedar DEMO | 1.0.0 | 1.1.0 | Cambio |
-| --- | ---: | ---: | ---: |
-| Espacio asignado en disco | 100 MiB | 125 MiB | +25% |
-| Memoria privada residente | 80 MiB | 88 MiB | +10% |
-| Memoria privada comprometida | 120 MiB | 144 MiB | +20% |
-| Entradas de inicio | 0 | 1 | +1 |
-| Restos del programa | 0 MiB | 3 MiB | +3 MiB |
-| Datos del usuario conservados | 2 MiB | 2 MiB | 0 |
-
-La demo utiliza datos sintéticos. Al invertir las versiones, el cambio de espacio en disco es −20%. Las tres muestras de memoria residente de la segunda versión son 87, 88 y 89 MiB. El ejemplo carece de observaciones tras cerrar la ventana. Un guion indica que falta el dato.
 
 ## Compilación
 
@@ -73,21 +77,20 @@ Instala rustup, MSVC Build Tools y Windows SDK. La versión de Rust figura en `r
 cargo run --locked --no-default-features -- demo --lang es --out out/demo
 ```
 
-Abre `out/demo/index.html`. Elige una carpeta nueva en cada exportación. El plan de referencia contiene tres entradas. La compilación del paquete queda bloqueada porque la demo carece de archivos instalables. Por eso `plan lint` devuelve el código 6.
+Abre `out/demo/index.html`. Elige una carpeta nueva en cada exportación. La consulta del informe no instala 7-Zip ni inicia máquinas virtuales. Estos comandos abren la interfaz nativa y generan el sitio local.
 
 ```console
 cargo run --locked -- --lang es index open
-cargo run --locked -- --lang es studio open out/demo/plan.json
-cargo run --locked -- compare out/demo/v1.json out/demo/v2.json --json
-cargo run --locked -- plan lint out/demo/plan.json --json
-cargo run --release --locked -- lab self-profile --screen report --seconds 5 --lang es --out out/self
+cargo run --locked -- --lang es index build --out out/site
 ```
+
+La [guía de la CLI](docs/DATA.md) describe el ejercicio sintético para revisar planes y comprobar límites. Para medir el propio proceso de Bloatmark, ejecuta `cargo run --release --locked -- lab self-profile --screen report --seconds 5 --lang es --out out/self`.
 
 ![Revisión del plan en Studio](docs/images/studio-es.png)
 
 ## Mediciones y paquetes
 
-Ejecuta `bloatmark doctor --json` para comprobar los requisitos. Las mediciones reales requieren un [laboratorio Hyper-V aislado](docs/LAB.md). En esta versión alfa, el laboratorio solo ejecuta las pruebas incluidas de Cedar. Todavía no admite otras aplicaciones. La observación del proceso de Bloatmark produce su propio JSON y una captura de la ventana.
+Ejecuta `bloatmark doctor --json` para comprobar los requisitos. Las nuevas mediciones requieren un [laboratorio Hyper-V aislado](docs/LAB.md). El laboratorio integrado solo ejecuta pruebas predefinidas. Las mediciones de 7-Zip se hicieron por separado. La aplicación no admite instaladores arbitrarios. La observación del proceso de Bloatmark produce su propio JSON y una captura de la ventana.
 
 Consulta [Studio](docs/STUDIO.md) y [paquetes](docs/PACKAGING.md) para trabajar con archivos portátiles autorizados. Cada MSI necesita pruebas independientes de instalación, reparación, actualización y desinstalación. Revisa la [matriz de compatibilidad](docs/SUPPORT.md) y el [registro de pruebas](docs/WINDOWS-TESTS.md).
 

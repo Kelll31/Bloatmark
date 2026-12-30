@@ -4,7 +4,7 @@ use super::{
         app_mark, band, compact, icon_action, meter, picker, row_style, scroll, styled, tag,
     },
     format,
-    model::{Changes, Collection, Record, Scale, Stage, highlight},
+    model::{Changes, Collection, PILOT_METRICS, Record, Scale, Stage, highlight},
 };
 use crate::{
     Route,
@@ -170,6 +170,7 @@ fn line(
     if cmp.compatible {
         let (amount, percent): (View<'_>, View<'_>) = if let Some(metric) = k {
             let color = match result.map(|r| &r.change) {
+                _ if data.is_pilot() && result.is_some_and(overlapping_change) => ui.p.text,
                 Some(Change::Increased | Change::Appeared) => ui.p.coral,
                 Some(Change::Decreased) => ui.p.sea,
                 _ => ui.p.muted,
@@ -212,7 +213,7 @@ fn line(
         let count = format!("{} / {}", counts[0], counts[1]);
         let text = if counts == [0, 0] {
             ui.t("browser_no_data").to_owned()
-        } else if cmp.compatible && result.is_some_and(|r| r.ranges_overlap) {
+        } else if cmp.compatible && result.is_some_and(overlapping_change) {
             ui.t("browser_overlap").to_owned()
         } else {
             count
@@ -257,8 +258,9 @@ fn line(
 fn controls(ui: Ui, data: &Collection, cmp: &Comparison, focus: Focus) -> View<'static> {
     let phases = std::iter::once((None, ui.t("browser_all_phases").to_owned()))
         .chain(
-            Stage::ALL
-                .into_iter()
+            data.stages()
+                .iter()
+                .copied()
                 .map(|stage| (Some(stage), stage.label(ui.lang).to_owned())),
         )
         .collect();
@@ -301,7 +303,12 @@ fn controls(ui: Ui, data: &Collection, cmp: &Comparison, focus: Focus) -> View<'
     container(filters).width(Fill).center_y(52).into()
 }
 
-fn insights(ui: Ui, cmp: &Comparison, focus: Focus) -> View<'static> {
+fn overlapping_change(row: &ComparisonRow) -> bool {
+    // Keep n visible on identical rows, including the pilot's idle I/O.
+    row.ranges_overlap && row.delta.is_some_and(|d| d != 0.)
+}
+
+fn insights(ui: Ui, cmp: &Comparison, focus: Focus, pilot: bool) -> View<'static> {
     let mut section = column![].width(Fill).spacing(8);
     if cmp.compatible {
         if let Some(metric) = highlight(cmp) {
@@ -328,7 +335,7 @@ fn insights(ui: Ui, cmp: &Comparison, focus: Focus) -> View<'static> {
                 );
         }
         section = section.push(ui.text(ui.t("report_formula")).size(12).color(ui.p.muted));
-        if cmp.metrics.values().any(|r| r.ranges_overlap) {
+        if cmp.metrics.values().any(overlapping_change) {
             section = section.push(
                 ui.text(ui.t("studio_index_overlap_hint"))
                     .size(12)
@@ -356,11 +363,22 @@ fn insights(ui: Ui, cmp: &Comparison, focus: Focus) -> View<'static> {
         .button(ui.t("browser_method"), Kind::Link)
         .style(styled(ui, Kind::Link, focus == Focus::Method))
         .on_press(M::Route(Route::Methodology));
-    let links = row![
-        link("browser_closed_view", Stage::Closed),
-        link("browser_remaining_view", Stage::Uninstall),
-        method
-    ]
+    let links = if pilot {
+        row![
+            ui.text(ui.t("browser_pilot_limits"))
+                .size(12)
+                .color(ui.p.muted)
+                .width(Fill),
+            method
+        ]
+        .align_y(Center)
+    } else {
+        row![
+            link("browser_closed_view", Stage::Closed),
+            link("browser_remaining_view", Stage::Uninstall),
+            method
+        ]
+    }
     .spacing(10);
     container(section.push(links))
         .width(Fill)
@@ -374,7 +392,7 @@ impl State {
         let label = if index == 0 { "A" } else { "B" };
         let color = if index == 0 { ui.p.blue } else { ui.p.gold };
         let title = row![
-            app_mark(ui, 20.),
+            app_mark(ui, 20., r.is_pilot()),
             ui.bold(r.caption()),
             ui.text("⌄").color(ui.p.muted)
         ]
@@ -499,7 +517,16 @@ impl State {
         ]
         .spacing(20)
         .align_y(Center);
-        if cmp.compatible && !cmp.complete {
+        // The core keeps the complete local schema. Ten out-of-scope
+        // metrics must not trigger a warning for a fully measured pilot.
+        let incomplete = if self.is_pilot() {
+            PILOT_METRICS
+                .iter()
+                .any(|k| cmp.metrics.get(k).is_none_or(|r| r.delta.is_none()))
+        } else {
+            !cmp.complete
+        };
+        if cmp.compatible && incomplete {
             line = line.push(
                 ui.text(ui.t("browser_method_hint"))
                     .size(12)
@@ -526,17 +553,34 @@ impl State {
             }
             return self.empty(ui, true);
         };
-        let page = column![
+        let mut page = column![
             controls(ui, data, cmp, self.focus),
             ui.rule(),
             self.pair(ui, *a, *b),
             ui.rule(),
-            self.matrix(ui, cmp, false),
-            self.matrix_footer(ui, cmp),
-            ui.rule(),
-            insights(ui, cmp, self.focus)
-        ]
-        .width(Fill);
+        ];
+        if self.is_pilot() {
+            let mut note = row![
+                ui.icon("pc", 15., ui.p.blue),
+                ui.text(ui.t("browser_pilot_conditions"))
+                    .size(12)
+                    .color(ui.p.muted),
+            ]
+            .spacing(8)
+            .align_y(Center);
+            if let Some(ranges) = bloatmark_core::pilot::launch_ranges(cmp, ui.lang) {
+                note = note
+                    .push(space().width(Fill))
+                    .push(ui.bold(ranges).size(12));
+            }
+            page = page.push(container(note).padding([7, 8])).push(ui.rule());
+        }
+        let page = page
+            .push(self.matrix(ui, cmp, false))
+            .push(self.matrix_footer(ui, cmp))
+            .push(ui.rule())
+            .push(insights(ui, cmp, self.focus, self.is_pilot()))
+            .width(Fill);
         scroll(ui, page).id(SCROLL).height(Fill).into()
     }
 }

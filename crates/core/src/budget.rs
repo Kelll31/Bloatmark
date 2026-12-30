@@ -57,6 +57,7 @@ impl Budget {
         Ok(budget)
     }
     pub fn check(&self, comparison: &Comparison) -> Result<BudgetResult> {
+        require(!comparison.display_only, "display-only pilot")?;
         require(comparison.compatible, "different profiles or protocols")?;
         let mut findings = Vec::new();
         for r in &self.rules {

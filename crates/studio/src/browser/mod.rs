@@ -29,6 +29,15 @@ const SCROLL: &str = "browser-main";
 const QUERY: &str = "browser-search";
 const SELECT_QUERY: &str = "browser-selection-query";
 
+/// Each collection retains its own filters, pair and scroll position. Cedar
+/// is reachable through Lab exercises and explicit test previews only.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Workspace {
+    Local,
+    Cedar,
+    Pilot,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Focus {
     None,
@@ -84,9 +93,9 @@ enum Dialog {
 #[derive(Debug, Clone)]
 pub(crate) enum Message {
     Route(Route),
-    Workspace(bool),
+    Workspace(Workspace),
     Load(Option<PathBuf>),
-    Scrolled(bool, f32),
+    Scrolled(Workspace, f32),
     InView(usize, bool),
     Loaded(u64, Result<Option<Arc<Collection>>, ()>),
     StopLoad,
@@ -137,7 +146,8 @@ enum Notice {
 pub(crate) struct State {
     local: Collection,
     demo: Collection,
-    synthetic: bool,
+    pilot: Option<Collection>,
+    workspace: Workspace,
     route: Route,
     loader: Option<crate::IndexLoader>,
     generation: u64,
@@ -153,7 +163,7 @@ pub(crate) struct State {
     samples: bool,
     motion: [Transition; 3],
     in_view: [bool; 3],
-    scroll_y: [f32; 2],
+    scroll_y: [f32; 3],
 }
 
 impl State {
@@ -163,7 +173,8 @@ impl State {
         Self {
             local: local.unwrap_or_else(|_| Collection::new(vec![], Origin::Local).unwrap()),
             demo: Collection::demo(),
-            synthetic: false,
+            pilot: Collection::pilot(),
+            workspace: Workspace::Local,
             route: Route::Index,
             loader,
             generation: 0,
@@ -179,41 +190,78 @@ impl State {
             samples: false,
             motion: [Transition::default(); 3],
             in_view: [false; 3],
-            scroll_y: [0.; 2],
+            scroll_y: [0.; 3],
         }
     }
 
     pub fn is_demo(&self) -> bool {
-        self.synthetic
+        self.workspace == Workspace::Cedar
+    }
+
+    pub fn is_pilot(&self) -> bool {
+        self.workspace == Workspace::Pilot
+    }
+
+    pub fn pilot_available(&self) -> bool {
+        self.pilot.is_some()
+    }
+
+    fn workspace_target(&self) -> Option<Workspace> {
+        match self.workspace {
+            Workspace::Local => self.pilot_available().then_some(Workspace::Pilot),
+            Workspace::Pilot | Workspace::Cedar => Some(Workspace::Local),
+        }
     }
     pub fn modal(&self) -> bool {
         self.dialog.is_some()
     }
 
     fn data(&self) -> &Collection {
-        if self.synthetic {
-            &self.demo
-        } else {
-            &self.local
+        match self.workspace {
+            Workspace::Local => &self.local,
+            Workspace::Cedar => &self.demo,
+            Workspace::Pilot => self.pilot.as_ref().expect("checked built-in pair"),
         }
     }
     fn data_mut(&mut self) -> &mut Collection {
-        if self.synthetic {
-            &mut self.demo
-        } else {
-            &mut self.local
+        match self.workspace {
+            Workspace::Local => &mut self.local,
+            Workspace::Cedar => &mut self.demo,
+            Workspace::Pilot => self.pilot.as_mut().expect("checked built-in pair"),
         }
     }
 
-    pub fn open_demo(&mut self) {
-        self.synthetic = true;
-        self.demo.set_pair(0, 1);
-        self.demo.current = Some(1);
-        self.demo.report = Metric::Resident;
+    fn switch(&mut self, workspace: Workspace) {
+        self.workspace = workspace;
+        self.last_row = None;
+        self.focus = Focus::None;
+        self.filters_open = false;
         self.samples = false;
         self.dialog = None;
         self.notice = None;
         self.sync_motion(0., true);
+    }
+
+    pub fn open_pilot(&mut self) -> bool {
+        let Some(pilot) = &mut self.pilot else {
+            return false;
+        };
+        pilot.set_pair(0, 1);
+        pilot.current = Some(1);
+        pilot.report = Metric::Resident;
+        pilot.changes = Changes::All;
+        pilot.phase = None;
+        pilot.reset_filter();
+        self.scroll_y[Workspace::Pilot as usize] = 0.;
+        self.switch(Workspace::Pilot);
+        true
+    }
+
+    pub fn open_demo(&mut self) {
+        self.demo.set_pair(0, 1);
+        self.demo.current = Some(1);
+        self.demo.report = Metric::Resident;
+        self.switch(Workspace::Cedar);
     }
 
     pub fn demo_report(&mut self, newer: bool) {
@@ -247,7 +295,7 @@ impl State {
 
     pub fn restore_scroll(&self, route: Route, _ui: Ui) -> Task<Message> {
         let y = if route == Route::Index {
-            self.scroll_y[usize::from(self.synthetic)]
+            self.scroll_y[self.workspace as usize]
         } else {
             0.
         };
@@ -277,27 +325,36 @@ impl State {
 
     pub fn preview(&mut self, name: &str) {
         match name {
-            "empty" => self.synthetic = false,
+            "empty" => self.switch(Workspace::Local),
             #[cfg(test)]
-            "test-version" => self.demo = tests::max_versions(),
-            "closed" => self.data_mut().report = Metric::ClosedResident,
-            "uninstall" => self.data_mut().report = Metric::Program,
+            "test-version" => {
+                self.demo = tests::max_versions();
+                self.switch(Workspace::Cedar);
+            }
+            "closed" if !self.is_pilot() => self.data_mut().report = Metric::ClosedResident,
+            "uninstall" if !self.is_pilot() => self.data_mut().report = Metric::Program,
             "install" => self.data_mut().report = Metric::Installed,
             "download" => self.data_mut().report = Metric::Download,
             "cpu" => self.data_mut().report = Metric::Cpu,
             "reversed" => self.data_mut().swap(),
             "search" => {
-                self.data_mut().query = "Cedar 1.1".into();
+                self.data_mut().query = self
+                    .data()
+                    .rows
+                    .get(1)
+                    .map_or_else(String::new, model::Record::caption);
                 self.data_mut().filter();
             }
             "no-results" => {
                 self.data_mut().query = "Missing".into();
                 self.data_mut().filter();
             }
-            "details" => self.show(Dialog::Info(self.data().report)),
+            "details" if !self.data().rows.is_empty() => {
+                self.show(Dialog::Info(self.data().report))
+            }
             "filters" => self.filters_open = true,
-            "choose" => self.show(Dialog::Choose(0)),
-            "confirm" => self.show(Dialog::Confirm(0, 1)),
+            "choose" if self.data().rows.len() == 2 => self.show(Dialog::Choose(0)),
+            "confirm" if self.data().rows.len() == 2 => self.show(Dialog::Confirm(0, 1)),
             "one" => {
                 self.data_mut().toggle(1);
             }
@@ -370,7 +427,7 @@ impl State {
                     catalog.retain_selection(&self.local);
                     self.local = catalog;
                     self.scroll_y[0] = 0.;
-                    self.synthetic = false;
+                    self.workspace = Workspace::Local;
                     self.last_row = None;
                     self.focus = Focus::None;
                     self.notice = None;
@@ -390,19 +447,20 @@ impl State {
         let mut route = None;
         match message {
             M::Route(r) => route = Some(r),
-            M::Scrolled(demo, y) => self.scroll_y[usize::from(demo)] = y,
+            M::Scrolled(workspace, y) => self.scroll_y[workspace as usize] = y,
             M::InView(slot, visible) => {
                 self.in_view[slot] = visible;
                 if !visible {
                     self.motion[slot].finish();
                 }
             }
-            M::Workspace(demo) => {
-                self.synthetic = demo;
-                self.dialog = None;
-                self.focus = Focus::None;
-                self.notice = None;
-                self.last_row = None;
+            M::Workspace(Workspace::Pilot) => {
+                if self.open_pilot() {
+                    route = Some(Route::Compare);
+                }
+            }
+            M::Workspace(workspace) => {
+                self.switch(workspace);
                 route = Some(Route::Index);
             }
             M::Load(path) => task = self.load(path, ui),
@@ -417,8 +475,12 @@ impl State {
                 {
                     self.writing = true;
                     self.notice = None;
-                    task =
-                        Task::perform(files::save(series, ui.t("browser_export_folder")), M::Saved);
+                    let title = ui.t(if self.is_pilot() {
+                        "browser_pilot_export_folder"
+                    } else {
+                        "browser_export_folder"
+                    });
+                    task = Task::perform(files::save(series, title), M::Saved);
                 }
             }
             M::Saved(result) => {
@@ -467,7 +529,7 @@ impl State {
             }
             M::Search(query) => {
                 self.data_mut().query = query;
-                self.scroll_y[usize::from(self.synthetic)] = 0.;
+                self.scroll_y[self.workspace as usize] = 0.;
                 self.data_mut().filter();
                 self.focus = Focus::Query;
             }
@@ -496,7 +558,7 @@ impl State {
             }
             M::Filters => self.filters_open = !self.filters_open,
             M::Page(page) => {
-                self.scroll_y[usize::from(self.synthetic)] = 0.;
+                self.scroll_y[self.workspace as usize] = 0.;
                 let data = self.data_mut();
                 data.page = page.min(data.visible.len().saturating_sub(1) / model::PAGE);
                 self.focus = Focus::None;

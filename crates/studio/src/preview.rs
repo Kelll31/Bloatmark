@@ -82,7 +82,14 @@ fn app(frame: &Frame<'_>, logical: Size) -> App {
     }
     match app.route {
         r if r.catalog() => {
-            app.browser.open_demo();
+            // These two phase previews require data outside the 7-Zip study.
+            if frame.variant == "cedar"
+                || (r == Route::Report && matches!(frame.variant, "closed" | "uninstall"))
+            {
+                app.browser.open_demo();
+            } else if frame.variant != "empty" {
+                app.browser.open_pilot();
+            }
             app.browser.open_route(r);
             app.browser.preview(frame.variant);
         }
@@ -313,6 +320,66 @@ mod tests {
         shell.resize(Size::new(1440. / shell.zoom, 900. / shell.zoom));
         assert_eq!(shell.zoom, 1.);
         assert!((shell.size.width - 1440.).abs() < 0.01);
+    }
+
+    #[test]
+    fn public_compare_and_the_lab_exercise_never_share_a_source() {
+        let frame = Frame {
+            route: Route::Compare,
+            ..test_frame()
+        };
+        let size = Size::new(1440., 900.);
+        let mut shell = app(&frame, size);
+        let available = bloatmark_core::pilot::seven_zip().is_some();
+        assert_eq!(shell.browser.is_pilot(), available);
+        assert!(!shell.demo());
+        let _ = shell.update(Message::Lab(crate::lab::Message::Report(false)));
+        assert_eq!(shell.route, Route::Report);
+        assert!(shell.demo() && !shell.browser.is_pilot());
+        let _ = shell.update(Message::ComparePilot);
+        assert_eq!(shell.browser.is_pilot(), available);
+        assert_eq!(shell.demo(), !available);
+        assert_eq!(
+            shell.route,
+            if available {
+                Route::Compare
+            } else {
+                Route::Report
+            }
+        );
+        let cedar = app(
+            &Frame {
+                variant: "cedar",
+                ..frame
+            },
+            size,
+        );
+        assert!(cedar.demo() && !cedar.browser.is_pilot());
+    }
+
+    #[test]
+    fn preview_only_phases_use_the_exercise_and_show_different_metrics() {
+        let frame = Frame {
+            route: Route::Report,
+            ..test_frame()
+        };
+        let exercise = render(&Frame {
+            variant: "cedar",
+            ..frame.clone()
+        })
+        .unwrap();
+        let views = ["closed", "uninstall"].map(|variant| {
+            let phase = Frame {
+                variant,
+                ..frame.clone()
+            };
+            let shell = app(&phase, Size::new(1440., 900.));
+            assert!(shell.demo() && !shell.browser.is_pilot());
+            let view = render(&phase).unwrap();
+            assert_ne!(view, exercise);
+            view
+        });
+        assert_ne!(views[0], views[1]);
     }
 
     #[test]

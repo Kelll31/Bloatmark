@@ -81,11 +81,11 @@ jobs:
       - name: Exercise guest-file import with isolated fixtures
         run: cargo test --locked -p bloatmark-lab --lib write_test_fixtures -- --ignored
       - run: cargo test --locked -p bloatmark --test user_path -- --ignored
-      - run: cargo run --locked -- demo --out out/demo
+      - run: cargo run --locked -- demo --fixture cedar --out out/demo
       - run: cargo run --locked -p bloatmark --example ci_summary
       - name: Lab skipped on hosted workers. No enrolled disposable guests.
         run: cargo run --locked -- lab plan recipes/cedar-v1.toml --lab labs/win11.toml --repeat 3 --json
-      - name: Save synthetic reports only on the default branch
+      - name: Save synthetic training reports on the default branch
         if: github.event_name == 'push' && github.ref_name == github.event.repository.default_branch
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -98,6 +98,14 @@ jobs:
             out/demo/comparison*.svg
             out/demo/plan*.json
             out/demo/fonts/
+      - name: Save desktop previews separately from training data
+        if: github.event_name == 'push' && github.ref_name == github.event.repository.default_branch
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-previews
+          if-no-files-found: error
+          retention-days: 7
+          path: |
             out/desktop/
             out/dialogs/
       - name: Assemble portable and source archives from the reviewed checkout

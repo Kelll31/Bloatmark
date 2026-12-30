@@ -196,6 +196,23 @@ fn pin_exe(path: &Path, approved: &str) -> Result<File> {
     Ok(file)
 }
 
+fn verify_study(demo: &Path) -> Result<()> {
+    let [a, b] = bloatmark_core::pilot::seven_zip()
+        .ok_or_else(|| fail("the guest has no verified 7-Zip data"))?;
+    for (name, side) in [("v1.json", a), ("v2.json", b)] {
+        if portable::read_local(&demo.join(name), 128 << 10)? != serde_json::to_vec_pretty(side)? {
+            return Err(fail("unexpected version or measurement in the 7-Zip study"));
+        }
+    }
+    if !portable::read_local(&demo.join("index.html"), 2 << 20)?.starts_with(b"<!doctype html>")
+        || demo.join("demo.sqlite").try_exists()?
+        || demo.join("plan.json").try_exists()?
+    {
+        return Err(fail("expected a standalone 7-Zip report"));
+    }
+    Ok(())
+}
+
 pub(super) fn launch(package: &Package, first: bool, reports: &Path) -> Result<()> {
     let exe = package.fixture.exe();
     // For the full release, pin both reviewed images from the digest check
@@ -220,6 +237,25 @@ pub(super) fn launch(package: &Package, first: bool, reports: &Path) -> Result<(
         command(exe, &work).args(["demo", "--out"]).arg(&demo),
         "demo",
     )?;
+    // The pinned Alpha 1 and earlier lab CLIs only have the original demo.
+    // Newer CLIs keep packaging practice separate from the measured pair.
+    let demo = if !package.fixture.alpha() && !demo.join("plan.json").try_exists()? {
+        verify_study(&demo)?;
+        let training = work.join(if first {
+            "baseline-training"
+        } else {
+            "candidate-training"
+        });
+        cli(
+            command(exe, &work)
+                .args(["demo", "--fixture", "cedar", "--out"])
+                .arg(&training),
+            "packaging fixture",
+        )?;
+        training
+    } else {
+        demo
+    };
     let plan = demo.join("plan.json");
     if Plan::load(&plan)? != Plan::parse(ORIGINAL)?
         || !portable::read_local(&demo.join("index.html"), 2 << 20)?.starts_with(b"<!doctype html>")
@@ -269,6 +305,24 @@ pub(super) fn launch(package: &Package, first: bool, reports: &Path) -> Result<(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn study_and_packaging_training_use_separate_outputs() {
+        let dir = tempfile::tempdir().unwrap();
+        let demo = dir.path();
+        let [a, b] = bloatmark_core::pilot::seven_zip().expect("verified embedded pair");
+        let row = |name: &str, side| {
+            std::fs::write(demo.join(name), serde_json::to_vec_pretty(side).unwrap()).unwrap();
+        };
+        std::fs::write(demo.join("index.html"), "<!doctype html>").unwrap();
+        row("v1.json", a);
+        row("v2.json", a);
+        assert!(verify_study(demo).is_err());
+        row("v2.json", b);
+        verify_study(demo).unwrap();
+        std::fs::write(demo.join("plan.json"), ORIGINAL).unwrap();
+        assert!(verify_study(demo).is_err());
+    }
 
     #[test]
     fn only_the_requested_application_window_counts() {

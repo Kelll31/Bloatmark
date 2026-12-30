@@ -1,4 +1,4 @@
-use crate::{Kind, Metric, Series, Status, Unit};
+use crate::{Kind, Metric, Series, Status, Unit, pilot};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -16,6 +16,21 @@ pub struct Stats {
 }
 
 pub fn summarize(s: &Series, k: Metric) -> Stats {
+    summarize_checked(s, k, pilot::is_view(s))
+}
+
+fn summarize_checked(s: &Series, k: Metric, enrolled: bool) -> Stats {
+    if !enrolled && pilot::reserved(s) {
+        return Stats {
+            n: 0,
+            min: None,
+            max: None,
+            median: None,
+            eligible: false,
+            exclusions: BTreeMap::from([("unsupported_method".into(), s.runs.len())]),
+            twice: None,
+        };
+    }
     let mut values = Vec::new();
     let mut exclusions = BTreeMap::new();
     for r in &s.runs {
@@ -40,7 +55,7 @@ pub fn summarize(s: &Series, k: Metric) -> Stats {
         min: values.first().copied(),
         max: values.last().copied(),
         median: twice.map(|v| v as f64 / 2.0),
-        eligible: n >= 3 && s.environment.method_id == "lab-v1",
+        eligible: n >= 3 && (s.environment.method_id == "lab-v1" || enrolled),
         exclusions,
         twice,
     }
@@ -54,6 +69,10 @@ pub struct Difference {
 }
 
 pub fn differences(a: &Series, b: &Series) -> Vec<Difference> {
+    differences_checked(a, b, pilot::is_view(a) && pilot::is_view(b))
+}
+
+fn differences_checked(a: &Series, b: &Series, enrolled: bool) -> Vec<Difference> {
     let mut diff = vec![];
     let mut check = |key: &str, l: &str, r: &str| {
         if l != r {
@@ -85,7 +104,14 @@ pub fn differences(a: &Series, b: &Series) -> Vec<Difference> {
         check("login", &x.login, &y.login);
         check("coverage", &x.coverage.join(","), &y.coverage.join(","));
     }
-    if a.environment.method_id == b.environment.method_id && a.environment.method_id != "lab-v1" {
+    if pilot::reserved(a) || pilot::reserved(b) {
+        // Both views must be exact, opposite members of one built-in pair.
+        if !enrolled || a.version == b.version {
+            check("unsupported_method", "outside_pilot_pair", pilot::METHOD);
+        }
+    } else if a.environment.method_id == b.environment.method_id
+        && a.environment.method_id != "lab-v1"
+    {
         check("unsupported_method", &a.environment.method_id, "lab-v1");
     }
     if a.id() != b.id() {
@@ -140,16 +166,27 @@ pub struct Comparison {
     pub complete: bool,
     pub differences: Vec<Difference>,
     pub metrics: BTreeMap<Metric, ComparisonRow>,
+    #[serde(rename = "report_only", skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) display_only: bool,
 }
 
 pub fn compare(a: &Series, b: &Series) -> Comparison {
-    let differences = differences(a, b);
+    compare_checked(a, b, pilot::is_view(a), pilot::is_view(b))
+}
+
+#[cfg(test)]
+pub(crate) fn compare_fixture(a: &Series, b: &Series, pair: &[Series; 2]) -> Comparison {
+    compare_checked(a, b, pair.contains(a), pair.contains(b))
+}
+
+fn compare_checked(a: &Series, b: &Series, left: bool, right: bool) -> Comparison {
+    let differences = differences_checked(a, b, left && right);
     let compatible = differences.is_empty();
     let mut metrics = BTreeMap::new();
     let mut complete = compatible;
     for k in Metric::for_kind(a.kind) {
-        let base = summarize(a, k);
-        let candidate = summarize(b, k);
+        let base = summarize_checked(a, k, left);
+        let candidate = summarize_checked(b, k, right);
         let valid = compatible && base.eligible && candidate.eligible;
         complete &= valid;
         let (delta, percent, change, ranges_overlap) = if valid {
@@ -210,5 +247,6 @@ pub fn compare(a: &Series, b: &Series) -> Comparison {
         complete,
         differences,
         metrics,
+        display_only: left || right,
     }
 }

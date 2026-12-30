@@ -1,4 +1,4 @@
-use super::{Focus, Message, Notice, State, View};
+use super::{Focus, Message, Notice, State, View, Workspace};
 use crate::ui::{INTER, Kind, Ui};
 use iced::{
     Background, Border, Color, Fill, Length,
@@ -22,8 +22,22 @@ pub(super) fn badge(ui: Ui, value: impl Into<String>) -> View<'static> {
         .into()
 }
 
-pub(super) fn app_mark(ui: Ui, size: f32) -> View<'static> {
-    ui.app_mark(size)
+pub(super) fn app_mark(ui: Ui, size: f32, pilot: bool) -> View<'static> {
+    if !pilot {
+        return ui.app_mark(size);
+    }
+    container(ui.icon("box", size * 0.73, ui.p.blue))
+        .center_x(size)
+        .center_y(size)
+        .style(move |_| container::Style {
+            background: Some(Background::Color(ui.p.blue.scale_alpha(0.13))),
+            border: Border {
+                radius: (size * 0.22).into(),
+                ..Default::default()
+            },
+            ..Default::default()
+        })
+        .into()
 }
 
 pub(super) fn ring(ui: Ui, focus: bool, radius: f32) -> Border {
@@ -354,10 +368,10 @@ impl State {
     }
 
     pub(super) fn provenance(&self, ui: Ui) -> &'static str {
-        ui.t(if self.synthetic {
-            "report_demo_data"
-        } else {
-            "report_local_tag"
+        ui.t(match self.workspace {
+            Workspace::Local => "report_local_tag",
+            Workspace::Cedar => "report_demo_data",
+            Workspace::Pilot => "browser_pilot_source",
         })
     }
 
@@ -423,12 +437,20 @@ impl State {
             .button(ui.t("browser_back"), Kind::Primary)
             .style(styled(ui, Kind::Primary, self.focus == Focus::Back))
             .on_press(Message::Route(crate::Route::Index));
+        let mut actions = row![back].spacing(8);
+        if self.workspace_target() == Some(Workspace::Pilot) {
+            actions = actions.push(
+                ui.button(ui.t("browser_pilot_open"), Kind::Ghost)
+                    .style(styled(ui, Kind::Ghost, self.focus == Focus::Workspace))
+                    .on_press(Message::Workspace(Workspace::Pilot)),
+            );
+        }
         let content = column![
             ui.title(ui.t("browser_compare")),
             ui.rule(),
             ui.heading(ui.t("browser_select_pair")),
             ui.text(ui.t("browser_index_hint")).color(ui.p.muted),
-            back,
+            actions,
         ]
         .spacing(14)
         .width(Fill);

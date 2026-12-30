@@ -4,8 +4,10 @@ Use a Windows x64 development machine with MSVC, Windows SDK and rustup. The che
 
 ## No installation required
 
+Use a bundle built from this checkout. The original [Alpha 1 release](ALPHA1-MSI.md) predates the 7-Zip comparison and has a different file inventory.
+
 1. Extract the Windows ZIP into its own folder. Windows Explorer must finish extracting before launching an executable. Open `START.html`, `START.ru.html` or `START.es.html` for the offline guide.
-2. Run `bloatmark.exe` without arguments. The ordinary catalog starts empty. Open the Cedar demo, select a release and use **Compare**. Press **X** to change the baseline. Both the positive and negative changes are intentional.
+2. Run `bloatmark.exe` without arguments. The ordinary catalog starts empty. Choose **Compare 7-Zip**. Inspect the installer size for 26.06 and 26.07. Press **X** to change the baseline. The difference changes from +3 KiB to −3 KiB.
 3. Switch theme with **Alt+T** and language with **Alt+L**. Use **Alt+M** for tools. In the Lab replay start and cancel the demo. This does not install Cedar.
 4. Open `bloatmark-studio.exe`. Select the pending preset, record a reason, exclude it and save a copy. Reopen the result. The demo remains ineligible for a package.
 5. The gallery in `community` uses fictional examples. Check that the labels surrounding the cards follow the locale and that all award artwork remains in English.
@@ -41,6 +43,8 @@ cargo test --release --locked -p bloatmark-studio --lib -- --include-ignored --t
 To exercise the optional Studio evidence import, set the process environment variable `BLOATMARK_TEST_EVIDENCE` to the absolute path of `target/test-lab-fixtures/v1/cedar-v1-cedar-normal-v1-01-experiment.json` before the last command. The only other ignored tests run benchmark loops or render long identifiers. For large database tests see [performance](PERFORMANCE.md).
 
 ## Desktop matrix
+
+The default catalog, report and comparison previews use the [7-Zip study](7ZIP.md). The explicit `*.cedar` variants and the two phase checks `report.closed` and `report.uninstall` use the labeled training exercise. The study has no comparable data for those phases.
 
 ```console
 cargo xtask gui-preview --list --json
@@ -82,17 +86,18 @@ On a push to the public main branch, the Linux provenance job downloads only tho
 gh attestation verify Bloatmark-0.1.0-alpha.1-windows-x64.zip --repo Kelll31/Bloatmark --signer-workflow Kelll31/Bloatmark/.github/workflows/checks.yml
 ```
 
-Extract the portable ZIP with Explorer to a fresh directory, here called `out/check`. Verify before adding exports to this directory. Verification compares the exact file list and SHA-256 values, checks local HTML destinations and Markdown links, checks the empty catalog directory and verifies the unchanged input pair. An untrusted party could replace both a file and its checksum. Verify the downloaded archive against a trusted checksum or its build attestation before extracting it. Build provenance is separate from Windows Authenticode signing.
+Extract the portable ZIP with Explorer to a fresh directory, here called `out/check`. Verify before adding exports to this directory. Verification compares the exact file list and SHA-256 values, checks local HTML destinations and Markdown links, checks that the catalog directory is empty and compares both report directions to the pinned study. An untrusted party could replace both a file and its checksum. Verify the downloaded archive against a trusted checksum or its build attestation before extracting it. Build provenance is separate from Windows Authenticode signing.
 
 ```console
 target/release/xtask.exe verify out/check
-out/check/bloatmark.exe index search out/check/site cedar --json
-out/check/bloatmark.exe compare out/check/demo/v1.json out/check/demo/v2.json --json
-out/check/bloatmark.exe plan lint out/check/demo/plan.json --json
+out/check/bloatmark.exe index search out/check/site 7-Zip --json
+out/check/bloatmark.exe demo --out out/check-seven --json
+out/check/bloatmark.exe demo --fixture cedar --out out/check-training
+out/check/bloatmark.exe plan lint out/check-training/plan.json --json
 out/check/bloatmark.exe lab self-profile --screen report --lang ru --seconds 5 --out out/check-frame
 ```
 
-The public search returns an empty result until independent measurements exist. The demo remains under its own routes. The unresolved plan returns code 6. The final command creates a frame and an observation of the reader process only.
+The public search returns an empty result until independent measurements exist. The 7-Zip study is separate from the public index. The unresolved plan returns code 6. The final command creates a frame and an observation of the reader process only.
 
 ## Isolation boundary
 

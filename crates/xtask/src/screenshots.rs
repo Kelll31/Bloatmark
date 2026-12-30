@@ -59,7 +59,14 @@ const EXTRA: [&str; 7] = [
     "contribute",
     "about",
 ];
-const VARIANTS: [&str; 26] = [
+const VARIANTS: [&str; 33] = [
+    "index.pilot",
+    "report.pilot",
+    "compare.pilot",
+    "index.cedar",
+    "report.cedar",
+    "compare.cedar",
+    "compare.details",
     "index.menu",
     "index.languages",
     "studio.discard",
@@ -185,7 +192,7 @@ pub(super) fn generate(args: Request) -> Result {
         if args.json {
             println!(
                 "{}",
-                json!({"screens":MAIN,"other":EXTRA,"variants":VARIANTS})
+                json!({"screens":MAIN,"other":EXTRA,"variants":VARIANTS.as_slice()})
             );
         } else {
             for row in MAIN.into_iter().chain(EXTRA).chain(VARIANTS) {
@@ -228,7 +235,7 @@ pub(super) fn generate(args: Request) -> Result {
     let mut gallery = String::from(
         r#"<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=1060"><title>Bloatmark · Desktop</title>
 <style>body{min-width:1060px;max-width:1980px;margin:18px auto;padding:0 24px;box-sizing:border-box;background:#101216;color:#e9edf3;font:13px/1.5 'Segoe UI',sans-serif}main{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}img{width:100%;height:auto;display:block;border:1px solid #3c434e;border-radius:4px}a{color:#7db9ff;text-decoration:none}a:focus img,a:hover img{outline:2px solid #ffcf47}h1{font-size:22px;margin:0}p{color:#9ba6b4;margin:6px 0 16px}code{color:#ffcf47}figure{margin:0}figcaption{margin-top:5px;font:12px Consolas,monospace}</style>
-<h1>Bloatmark · Desktop</h1><p>DEMO · Native Iced widgets · tiny-skia · animations paused · <a href="frames.json">JSON</a></p><main>"#,
+<h1>Bloatmark · Desktop</h1><p>7-Zip pilot and separate training examples · Native Iced widgets · tiny-skia · animations paused · <a href="frames.json">JSON</a></p><main>"#,
     );
     let mut records = vec![];
     let mut failed = 0usize;
@@ -294,7 +301,7 @@ pub(super) fn generate(args: Request) -> Result {
         }
     }
     gallery.push_str("</main></html>");
-    let report = json!({"schema_version":1,"renderer":"iced-0.14/tiny-skia","data":"synthetic","frozen":true,"platform":std::env::consts::OS,
+    let report = json!({"schema_version":1,"renderer":"iced-0.14/tiny-skia","data":"bundled-preview","frozen":true,"platform":std::env::consts::OS,
         "architecture":std::env::consts::ARCH,"count":records.len(),"failed":failed,"frames":records});
     fs::write(out.join("frames.json"), serde_json::to_vec_pretty(&report)?)?;
     fs::write(out.join("index.html"), gallery)?;

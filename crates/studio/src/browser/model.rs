@@ -3,7 +3,7 @@
 //! the underlying record array or silently replaces a selected release.
 use bloatmark_core::{
     Change, Comparison, ComparisonRow, DEMO_A, DEMO_B, Kind, Metric, Point, Series, Stats, Status,
-    Unit, compare,
+    Unit, compare, pilot,
     projection::{Catalog, PublicSeries, Publisher},
     summarize,
 };
@@ -13,6 +13,7 @@ use std::sync::Arc;
 
 pub(super) const MIB: f64 = 1_048_576.;
 pub(super) const PAGE: usize = 40;
+pub(super) use pilot::METRICS as PILOT_METRICS;
 
 #[derive(Debug)]
 pub(crate) struct Record {
@@ -20,9 +21,18 @@ pub(crate) struct Record {
     pub id: String,
     pub stats: BTreeMap<Metric, Stats>,
     search: String,
+    pilot: bool,
 }
 
 impl Record {
+    fn display_name(id: &str) -> &str {
+        match id {
+            "demo.cedar" | "lab.cedar" => "Cedar",
+            pilot::APP_ID => "7-Zip",
+            _ => id,
+        }
+    }
+
     fn new(series: PublicSeries) -> Self {
         let view = series.view();
         let stats = Metric::ALL
@@ -31,6 +41,7 @@ impl Record {
             .collect();
         let id = series.id();
         let search = [
+            Self::display_name(&series.app_id),
             &series.app_id,
             &series.version,
             &series.artifact_sha256,
@@ -47,6 +58,7 @@ impl Record {
         .join(" ")
         .to_lowercase();
         Self {
+            pilot: series.app_id == pilot::APP_ID && pilot::is_pilot(&series),
             series,
             id,
             stats,
@@ -55,10 +67,11 @@ impl Record {
     }
 
     pub fn name(&self) -> &str {
-        match self.series.app_id.as_str() {
-            "demo.cedar" | "lab.cedar" => "Cedar",
-            id => id,
-        }
+        Self::display_name(&self.series.app_id)
+    }
+
+    pub fn is_pilot(&self) -> bool {
+        self.pilot
     }
 
     pub fn caption(&self) -> String {
@@ -293,6 +306,30 @@ pub(crate) struct Collection {
 }
 
 impl Collection {
+    /// There is deliberately no path or projection parameter. The built-in
+    /// pair is available only after the core accepts its measured data.
+    pub fn pilot() -> Option<Self> {
+        let pair = pilot::seven_zip()?;
+        if !pair.iter().all(pilot::is_pilot) {
+            return None;
+        }
+        let result = Self::from_checked(pair.to_vec(), true);
+        (result.rows.len() == 2 && result.comparison.as_ref().is_some_and(|c| c.compatible))
+            .then_some(result)
+    }
+
+    pub fn is_pilot(&self) -> bool {
+        self.rows.first().is_some_and(Record::is_pilot)
+    }
+
+    pub fn stages(&self) -> &'static [Stage] {
+        if self.is_pilot() {
+            &[Stage::Download, Stage::Install, Stage::Running]
+        } else {
+            &Stage::ALL
+        }
+    }
+
     pub fn demo() -> Self {
         let rows = [DEMO_A, DEMO_B]
             .into_iter()
@@ -305,15 +342,21 @@ impl Collection {
     }
 
     pub fn new(rows: Vec<PublicSeries>, kind: Kind) -> Result<Self, ()> {
+        for row in &rows {
+            row.validate().map_err(|_| ())?;
+            if row.kind != kind {
+                return Err(());
+            }
+        }
+        Ok(Self::from_checked(rows, kind == Kind::Synthetic))
+    }
+
+    fn from_checked(rows: Vec<PublicSeries>, preselect_pair: bool) -> Self {
         let mut ids = BTreeSet::new();
         let mut records = Vec::with_capacity(rows.len());
         let mut profiles = BTreeSet::new();
         let mut scenarios = BTreeSet::new();
         for row in rows {
-            row.validate().map_err(|_| ())?;
-            if row.kind != kind {
-                return Err(());
-            }
             let record = Record::new(row);
             if ids.insert(record.id.clone()) {
                 profiles.insert(record.series.profile_sha256.clone());
@@ -349,10 +392,10 @@ impl Collection {
         if count > 0 {
             result.toggle(0);
         }
-        if kind == Kind::Synthetic && count == 2 {
+        if preselect_pair && count == 2 {
             result.toggle(1);
         }
-        Ok(result)
+        result
     }
 
     pub fn retain_selection(&mut self, previous: &Self) {
@@ -528,6 +571,9 @@ impl Collection {
         let Some(record) = self.active() else {
             return vec![];
         };
+        if record.is_pilot() {
+            return PILOT_METRICS.to_vec();
+        }
         let demo = record.series.kind == Kind::Synthetic;
         Stage::ALL
             .into_iter()

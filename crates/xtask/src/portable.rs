@@ -274,6 +274,61 @@ fn guide_links(root: &Path, page: &Path) -> Result<usize> {
     Ok(total)
 }
 
+// The pilot is a display-only measurement. Compare the rendered data against
+// the pinned in-process pair rather than validating an arbitrary public import.
+// This also catches a changed number if SHA256SUMS was regenerated afterwards.
+fn verify_pilot(dir: &Path) -> Result {
+    use bloatmark_core::{compare, pilot};
+
+    let [old, new] = pilot::seven_zip().ok_or("missing verified 7-Zip study")?;
+    let check = |path: &Path, expected: &[u8]| -> Result {
+        if fs::read(path)? != expected {
+            return Err(format!(
+                "7-Zip study differs from the embedded data at {}",
+                path.display()
+            )
+            .into());
+        }
+        Ok(())
+    };
+    for name in ["demo", "site/demo"] {
+        let demo = dir.join(name);
+        for stale in [
+            "demo.sqlite",
+            "plan.json",
+            "plan-include.json",
+            "plan-exclude.json",
+            "lint.json",
+        ] {
+            if demo.join(stale).try_exists()? {
+                return Err("training files mixed with 7-Zip results".into());
+            }
+        }
+        for (path, side) in [("v1.json", old), ("v2.json", new)] {
+            check(&demo.join(path), &serde_json::to_vec_pretty(side)?)?;
+        }
+        for (path, a, b) in [
+            ("comparison.json", old, new),
+            ("reverse/comparison.json", new, old),
+        ] {
+            let mut result = compare(&a.view(), &b.view());
+            if !result.compatible {
+                return Err("incompatible 7-Zip study".into());
+            }
+            result.base_id = a.id();
+            result.candidate_id = b.id();
+            check(&demo.join(path), &serde_json::to_vec_pretty(&result)?)?;
+        }
+    }
+    for &lang in Lang::all() {
+        check(
+            &dir.join(start::filename(lang)),
+            start::page(lang)?.as_bytes(),
+        )?;
+    }
+    Ok(())
+}
+
 pub(super) fn verify(dir: &Path) -> Result {
     let dir = dir.canonicalize()?;
     if !dir.join(PUBLIC_SERIES).is_dir() {
@@ -305,7 +360,8 @@ pub(super) fn verify(dir: &Path) -> Result {
         notices::FILE,
         "docs/LICENSING.md",
         "assets/licenses/iced-icons-OFL.txt",
-        "demo/plan.json",
+        "demo/comparison.json",
+        "demo/reverse/comparison.json",
         "demo/v1.json",
         "demo/v2.json",
         "START.html",
@@ -370,11 +426,9 @@ pub(super) fn verify(dir: &Path) -> Result {
     if people["preview"] != true {
         return Err("expected only the fictional award preview".into());
     }
-    if fs::read(dir.join("demo/v1.json"))? != bloatmark_core::DEMO_A {
-        return Err("Cedar A changed".into());
-    }
-    if fs::read(dir.join("demo/v2.json"))? != bloatmark_core::DEMO_B {
-        return Err("Cedar B changed".into());
+    verify_pilot(&dir)?;
+    if fs::read_dir(dir.join(PUBLIC_SERIES))?.next().is_some() {
+        return Err("bundled pilot must stay outside the empty public catalog".into());
     }
     println!(
         "{} entries, {pages} pages and {links} local HTML links and {references} guide links verified",
@@ -506,18 +560,7 @@ pub(super) fn build(bin_dir: &Path, out: &Path) -> Result {
         &["preview", "--out", "community"],
     )?;
     for &lang in Lang::all() {
-        fs::write(dir.join(start::filename(lang)), start::page(lang))?;
-        run(
-            &cli,
-            &dir,
-            &[
-                "compare",
-                "demo/v1.json",
-                "demo/v2.json",
-                "--lang",
-                lang.code(),
-            ],
-        )?;
+        fs::write(dir.join(start::filename(lang)), start::page(lang)?)?;
     }
     write_sums(&dir)?;
     verify(&dir)?;
@@ -560,6 +603,7 @@ pub(super) fn source(out: &Path) -> Result {
             .unwrap_or("");
         if !(matches!(name.as_str(), ".gitattributes" | ".gitignore" | "LICENSE")
             || name == LAB_TEMPLATE
+            || name == "crates/core/src/pilot/7zip.sha256"
             || name == README_DEMO
             || matches!(
                 folder,
@@ -632,6 +676,52 @@ pub(super) fn dist(bin_dir: &Path, out: &Path) -> Result {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn offline_study_rejects_replaced_numbers_and_training_files() {
+        use bloatmark_core::{compare, pilot};
+        let [old, new] = pilot::seven_zip().expect("verified embedded pair");
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        for name in ["demo", "site/demo"] {
+            let demo = root.join(name);
+            fs::create_dir_all(demo.join("reverse")).unwrap();
+            for (file, v) in [("v1.json", old), ("v2.json", new)] {
+                fs::write(demo.join(file), serde_json::to_vec_pretty(v).unwrap()).unwrap();
+            }
+            for (file, a, b) in [
+                ("comparison.json", old, new),
+                ("reverse/comparison.json", new, old),
+            ] {
+                let mut c = compare(&a.view(), &b.view());
+                c.base_id = a.id();
+                c.candidate_id = b.id();
+                fs::write(demo.join(file), serde_json::to_vec_pretty(&c).unwrap()).unwrap();
+            }
+        }
+        for &lang in Lang::all() {
+            fs::write(root.join(start::filename(lang)), start::page(lang).unwrap()).unwrap();
+        }
+        verify_pilot(root).unwrap();
+        for p in [
+            "demo/v1.json",
+            "site/demo/v2.json",
+            "demo/reverse/comparison.json",
+            "site/demo/comparison.json",
+            "START.ru.html",
+        ] {
+            let file = root.join(p);
+            let original = fs::read(&file).unwrap();
+            let mut changed = original.clone();
+            let digit = changed.iter_mut().find(|c| c.is_ascii_digit()).unwrap();
+            *digit = if *digit == b'0' { b'1' } else { b'0' };
+            fs::write(&file, changed).unwrap();
+            assert!(verify_pilot(root).is_err(), "{p}");
+            fs::write(&file, original).unwrap();
+        }
+        fs::write(root.join("demo/plan.json"), b"{}").unwrap();
+        assert!(verify_pilot(root).is_err());
+    }
 
     #[test]
     fn dist_preserves_existing_releases() {

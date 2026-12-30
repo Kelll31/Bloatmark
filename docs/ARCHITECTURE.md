@@ -1,6 +1,6 @@
 # Bloatmark architecture
 
-Bloatmark has three distinct data paths. A synthetic example opens anywhere, a private measurement requires approved guest evidence, and a public catalog accepts restricted projections. A contributor badge identifies a contribution. Only the dedicated verification path can evaluate a package lifecycle.
+The reader includes a fixed [7-Zip study](7ZIP.md) and a separate training fixture. A private lab-v1 measurement requires approved guest evidence. A public catalog accepts restricted projections. A contributor badge identifies a contribution. Only the dedicated verification path can evaluate a package lifecycle.
 
 | Crate | Responsibility | Main boundary |
 | --- | --- | --- |
@@ -15,7 +15,11 @@ Bloatmark has three distinct data paths. A synthetic example opens anywhere, a p
 | `bloatmark` | Clap commands, report writers, native launch and static catalog builder | No-argument desktop, independent command-line build |
 | `xtask` | Reference checks, real widget previews, archive construction and inspection | Local output only |
 
-## From observation to a comparison
+## Built-in comparison
+
+The core decodes two immutable 7-Zip records from a compact set of observations. It verifies the file digest, exact installer identities, trial counts and version-specific schema before constructing the two display views. Only that pair can use the pilot rules. The reader, CLI and portable verifier share the same median and change calculations. The import, collection and budgeting paths remain separate.
+
+## From lab-v1 observation to a comparison
 
 1. A fixed recipe and lab profile identify the artifact, environment, task, timing and coverage. The planner assigns treatment and control to independent clean guests. Each repetition has a unique identity.
 2. Guest collectors record the defined S0–S6 observations, process counters and issues. The coordinator keeps a journal and a separate lease for each job. Failure or cancellation preserves incomplete state.

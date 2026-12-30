@@ -206,7 +206,7 @@ enum Message {
     Back,
     Modal(Option<Dialog>),
     Quit,
-    Demo,
+    ComparePilot,
     CycleTheme,
     SetTheme(Appearance),
     Language(Lang),
@@ -272,7 +272,7 @@ impl App {
             app.appearance.reduced = !session.motion;
             app.appearance.theme = Appearance::Dark;
             if app.route.catalog() && app.route != Route::Index {
-                app.browser.open_demo();
+                app.browser.open_pilot();
                 app.browser.open_route(app.route);
             }
             return (app, Task::none());
@@ -468,9 +468,10 @@ impl App {
             Message::Quit => {}
             Message::Go(route) => return self.go(route, true),
             Message::Back => return self.back(),
-            Message::Demo => {
-                self.browser.open_demo();
-                return self.go(Route::Index, true);
+            Message::ComparePilot => {
+                if self.browser.open_pilot() {
+                    return self.go(Route::Compare, true);
+                }
             }
             Message::Language(lang) => {
                 self.dialog = None;
