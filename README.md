@@ -1,12 +1,35 @@
-# Bloatmark
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/puff-on-dark.svg">
+    <img src="assets/brand/puff-on-light.svg" alt="Bloatmark" width="320">
+  </picture>
+</h1>
 
-[Русский](README.ru.md) · [Español](README.es.md) · [Method](docs/METHOD.md) · [Status](docs/STATUS.md) · [Contributing](CONTRIBUTING.md)
+<p align="center">
+  <b>How much heavier is the new version?</b><br>
+  Compare disk usage, memory and startup time across two versions of a Windows app.
+</p>
 
-Compare the disk space, memory, startup cost and leftovers of two Windows application releases. Open a row to inspect the trials behind it. Use Studio to review which changes belong in a deployment package.
+<p align="center">
+  <a href="https://github.com/Kelll31/Bloatmark/releases/download/v0.1.0-alpha.1/Bloatmark-0.1.0-alpha.1-windows-x64.zip"><img src="docs/readme/download-en.svg" alt="Download Bloatmark for Windows x64 (ZIP)"></a>&nbsp;
+  <a href="docs/METHOD.md"><img src="docs/readme/method-en.svg" alt="Measurement method"></a>&nbsp;
+  <a href="CONTRIBUTING.md"><img src="docs/readme/contribute-en.svg" alt="Contribute to Bloatmark"></a>
+</p>
 
-[Download Windows x64 · 0.1.0-alpha.1](https://github.com/Kelll31/Bloatmark/releases/download/v0.1.0-alpha.1/Bloatmark-0.1.0-alpha.1-windows-x64.zip) · [Release notes](https://github.com/Kelll31/Bloatmark/releases/tag/v0.1.0-alpha.1) · [SHA-256](https://github.com/Kelll31/Bloatmark/releases/download/v0.1.0-alpha.1/SHA256SUMS)
+<p align="center">
+  <a href="https://github.com/Kelll31/Bloatmark/releases/tag/v0.1.0-alpha.1"><img src="docs/readme/release.svg" alt="Release notes for v0.1.0-alpha.1"></a>
+  <a href="https://github.com/Kelll31/Bloatmark/releases/download/v0.1.0-alpha.1/SHA256SUMS"><img src="docs/readme/sha256.svg" alt="Download SHA-256 checksums"></a>
+  <a href="docs/STATUS.md"><img src="docs/readme/status-en.svg" alt="Project status"></a>
+  <a href="LICENSE"><img src="docs/readme/license.svg" alt="MIT license"></a>
+</p>
+
+<p align="center">
+  <b>English</b> · <a href="README.ru.md">Русский</a> · <a href="README.es.md">Español</a>
+</p>
 
 ![Cedar comparison in the native Windows desktop](docs/images/compare-en.png)
+
+The demo compares two versions of Cedar and shows what each leaves behind after uninstall. Open a row to inspect individual trials. Use Studio to review which changes belong in a deployment package.
 
 ### Try the portable build
 

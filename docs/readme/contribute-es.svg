@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="139" height="44" viewBox="0 -2 139 44" role="img" aria-label="Colaborar">
+  <rect x="0.5" y="0.5" width="138" height="39" rx="9" fill="#091820" stroke="#50616d"/>
+  <rect x="1.5" y="1.5" width="136" height="35" rx="8" fill="#192b36" stroke="#2f424e"/>
+  <path fill="#ffcf47" fill-rule="evenodd" d="M20 9h2v2h6V9h2v2h2v2h2v2h2v8h-2v2h-2v2h-2v2h-2v-2h-2v2h-2v-2h-4v2h-2v-4h-2v-2h-2v2h-2V15h2v2h2v-4h2v-2h2zM20 17h2v4h-2zM28 15h2v2h-2zM32 19h4v2h-4z"/>
+  <path fill="#ff938f" d="M38 9h2v2h2V9h2v4h-2v2h-2v-2h-2z"/>
+  <text x="88.5" y="24" text-anchor="middle" fill="#fff6e3" font-family="Segoe UI, Arial, Liberation Sans, sans-serif" font-size="15" font-weight="700">Colaborar</text>
+</svg>

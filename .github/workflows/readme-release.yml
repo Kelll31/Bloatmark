@@ -1,0 +1,90 @@
+name: README release badge
+
+on:
+  release:
+    types: [published, released, edited, unpublished, deleted]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: readme-release
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: github.repository == 'Kelll31/Bloatmark'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out the default branch
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+
+      # An edit to an older release must never roll the README back.
+      - name: Read the current GitHub Latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api "repos/$GITHUB_REPOSITORY/releases/latest" > "$RUNNER_TEMP/release.json"
+
+      - name: Sync the local SVG and the three download headers together
+        shell: python
+        run: |
+          import json, os, re
+          from pathlib import Path
+
+          release = json.loads((Path(os.environ["RUNNER_TEMP"]) / "release.json").read_text())
+          tag = release["tag_name"]
+          version = r"v?[0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9.-]+)?"
+          if not re.fullmatch(version, tag):
+              raise SystemExit("Expected a version tag such as v0.1.0-alpha.1")
+
+          assets = {a["name"] for a in release["assets"] if a["state"] == "uploaded" and a["size"] > 0}
+          archive = f"Bloatmark-{tag.removeprefix('v')}-windows-x64.zip"
+          if not {archive, "SHA256SUMS"} <= assets:
+              raise SystemExit(f"Missing {archive} or SHA256SUMS. Re-run after uploading both.")
+
+          def replace(text, pattern, value, count=1):
+              updated, matches = re.subn(pattern, value, text)
+              if matches != count:
+                  raise SystemExit(f"Expected {count} matches for {pattern}, found {matches}")
+              return updated
+
+          badge = Path("docs/readme/release.svg")
+          svg = replace(badge.read_text(encoding="utf-8"), version, tag, 2)
+          # The 110 px badge fits 14 characters. Keep the icon fixed if it grows.
+          width = 110 + 8 * max(0, len(tag) - 14)
+          svg = replace(svg, r'width="[0-9]+" height="28" viewBox="0 -2 [0-9]+ 28"',
+                        f'width="{width}" height="28" viewBox="0 -2 {width} 28"')
+          svg = replace(svg, r'width="[0-9]+" height="23"', f'width="{width-1}" height="23"')
+          svg = replace(svg, r'<text x="[0-9]+"', f'<text x="{width//2+9}"')
+
+          base = f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/releases"
+          downloads = f"{base}/download/{tag}"
+          changes = {badge: svg}
+          for name in ("README.md", "README.ru.md", "README.es.md"):
+              page = Path(name)
+              text = replace(page.read_text(encoding="utf-8"), re.escape(base) + rf"/download/{version}/Bloatmark-{version}-windows-x64\.zip",
+                             f"{downloads}/{archive}")
+              text = replace(text, re.escape(base) + rf"/download/{version}/SHA256SUMS", f"{downloads}/SHA256SUMS")
+              text = replace(text, re.escape(base) + rf"/tag/{version}", f"{base}/tag/{tag}")
+              changes[page] = replace(text, rf'(src="docs/readme/release\.svg" alt="[^"]*? ){version}"',
+                                      rf'\g<1>{tag}"')
+          for path, text in changes.items():
+              path.write_text(text, encoding="utf-8", newline="\n")
+          print(f"README release: {tag}")
+
+      - name: Commit only when the release changed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          git add -- README.md README.ru.md README.es.md docs/readme/release.svg
+          if git diff --cached --quiet; then exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "docs: sync README with the latest Windows release"
+          git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push origin "HEAD:refs/heads/$BRANCH"

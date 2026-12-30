@@ -1,12 +1,35 @@
-# Bloatmark
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/puff-on-dark.svg">
+    <img src="assets/brand/puff-on-light.svg" alt="Bloatmark" width="320">
+  </picture>
+</h1>
 
-[English](README.md) · [Español](README.es.md) · [Методика](docs/METHOD.md) · [Статус](docs/STATUS.md) · [Как помочь](CONTRIBUTING.ru.md)
+<p align="center">
+  <b>Насколько потяжелела новая версия?</b><br>
+  Сравни расход памяти, место на диске и время запуска до и после обновления.
+</p>
 
-Сравни две версии программы для Windows. Выбери показатель и посмотри, сколько места занимает установка, как меняется память и что остаётся после удаления. В Studio можно разобрать изменения по файлам и решить, что включать в пакет.
+<p align="center">
+  <a href="https://github.com/Kelll31/Bloatmark/releases/download/v0.1.0-alpha.1/Bloatmark-0.1.0-alpha.1-windows-x64.zip"><img src="docs/readme/download-ru.svg" alt="Скачать Bloatmark для Windows x64 (ZIP)"></a>&nbsp;
+  <a href="docs/METHOD.md"><img src="docs/readme/method-ru.svg" alt="Методика измерений"></a>&nbsp;
+  <a href="CONTRIBUTING.ru.md"><img src="docs/readme/contribute-ru.svg" alt="Как помочь проекту"></a>
+</p>
 
-[Скачать для Windows x64 · 0.1.0-alpha.1](https://github.com/Kelll31/Bloatmark/releases/download/v0.1.0-alpha.1/Bloatmark-0.1.0-alpha.1-windows-x64.zip) · [Описание выпуска](https://github.com/Kelll31/Bloatmark/releases/tag/v0.1.0-alpha.1) · [SHA-256](https://github.com/Kelll31/Bloatmark/releases/download/v0.1.0-alpha.1/SHA256SUMS)
+<p align="center">
+  <a href="https://github.com/Kelll31/Bloatmark/releases/tag/v0.1.0-alpha.1"><img src="docs/readme/release.svg" alt="Описание выпуска v0.1.0-alpha.1"></a>
+  <a href="https://github.com/Kelll31/Bloatmark/releases/download/v0.1.0-alpha.1/SHA256SUMS"><img src="docs/readme/sha256.svg" alt="Скачать контрольные суммы SHA-256"></a>
+  <a href="docs/STATUS.md"><img src="docs/readme/status-ru.svg" alt="Статус проекта"></a>
+  <a href="LICENSE"><img src="docs/readme/license.svg" alt="Лицензия MIT"></a>
+</p>
+
+<p align="center">
+  <a href="README.md">English</a> · <b>Русский</b> · <a href="README.es.md">Español</a>
+</p>
 
 ![Сравнение версий Cedar](docs/images/compare-ru.png)
+
+Демо показывает, сколько ресурсов потребляют две версии Cedar для Windows и какие файлы остаются после удаления. Нажми на строку, чтобы увидеть отдельные замеры. В Studio можно выбрать, какие изменения включить в пакет.
 
 ## Первый запуск
 

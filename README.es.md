@@ -1,12 +1,35 @@
-# Bloatmark
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/puff-on-dark.svg">
+    <img src="assets/brand/puff-on-light.svg" alt="Bloatmark" width="320">
+  </picture>
+</h1>
 
-[English](README.md) · [Русский](README.ru.md) · [Método](docs/METHOD.md) · [Estado](docs/STATUS.md) · [Contribuir](CONTRIBUTING.es.md)
+<p align="center">
+  <b>¿Cuánto más pesa la nueva versión?</b><br>
+  Compara espacio en disco, consumo de memoria y tiempo de inicio antes y después de actualizar.
+</p>
 
-Compara dos versiones de una aplicación de Windows. Consulta cuánto espacio ocupa cada una, cuánta memoria utiliza y qué queda después de desinstalarla. En Studio puedes revisar los cambios y decidir qué archivos incluir en un paquete de instalación.
+<p align="center">
+  <a href="https://github.com/Kelll31/Bloatmark/releases/download/v0.1.0-alpha.1/Bloatmark-0.1.0-alpha.1-windows-x64.zip"><img src="docs/readme/download-es.svg" alt="Descargar Bloatmark para Windows x64 (ZIP)"></a>&nbsp;
+  <a href="docs/METHOD.md"><img src="docs/readme/method-es.svg" alt="Método de medición"></a>&nbsp;
+  <a href="CONTRIBUTING.es.md"><img src="docs/readme/contribute-es.svg" alt="Colaborar con Bloatmark"></a>
+</p>
 
-[Descargar para Windows x64 · 0.1.0-alpha.1](https://github.com/Kelll31/Bloatmark/releases/download/v0.1.0-alpha.1/Bloatmark-0.1.0-alpha.1-windows-x64.zip) · [Notas de la versión](https://github.com/Kelll31/Bloatmark/releases/tag/v0.1.0-alpha.1) · [SHA-256](https://github.com/Kelll31/Bloatmark/releases/download/v0.1.0-alpha.1/SHA256SUMS)
+<p align="center">
+  <a href="https://github.com/Kelll31/Bloatmark/releases/tag/v0.1.0-alpha.1"><img src="docs/readme/release.svg" alt="Notas de la versión v0.1.0-alpha.1"></a>
+  <a href="https://github.com/Kelll31/Bloatmark/releases/download/v0.1.0-alpha.1/SHA256SUMS"><img src="docs/readme/sha256.svg" alt="Descargar sumas de verificación SHA-256"></a>
+  <a href="docs/STATUS.md"><img src="docs/readme/status-es.svg" alt="Estado del proyecto"></a>
+  <a href="LICENSE"><img src="docs/readme/license.svg" alt="Licencia MIT"></a>
+</p>
+
+<p align="center">
+  <a href="README.md">English</a> · <a href="README.ru.md">Русский</a> · <b>Español</b>
+</p>
 
 ![Comparación de dos versiones de Cedar](docs/images/compare-es.png)
+
+La demo compara dos versiones de Cedar para Windows y muestra qué archivos quedan tras la desinstalación. Abre una fila para consultar las mediciones de cada prueba. En Studio puedes elegir qué cambios incluir en el paquete de instalación.
 
 ## Primer uso
 

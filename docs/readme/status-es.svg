@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="70" height="28" viewBox="0 -2 70 28" role="img" aria-label="Estado">
+  <rect x="0.5" y="0.5" width="69" height="23" rx="6" fill="#19262e" stroke="#425565"/>
+  <path transform="translate(5 4) scale(.6667)" d="M3 10v4m4-8v12m5-15v18m5-15v12m4-8v4" fill="none" stroke="#7db9ff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="44" y="16.3" text-anchor="middle" fill="#e9edf3" font-family="Segoe UI, Arial, Liberation Sans, sans-serif" font-size="12" font-weight="600">Estado</text>
+</svg>
