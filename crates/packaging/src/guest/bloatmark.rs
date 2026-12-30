@@ -1,11 +1,14 @@
-//! Fixed workload for the two Bloatmark lab packages. The CLI writes the
+//! Fixed workload for the Bloatmark lab and alpha packages. The CLI writes the
 //! project as the standard user. The verifier never fabricates a saved plan.
-use super::{Result, fail, portable, wait_for};
-use crate::{Decision, Plan};
+use super::{Package, Result, STUDIO_EXE, fail, portable, wait_for};
+use crate::{Decision, Plan, release};
+use std::fs::File;
+use std::os::windows::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, RECT};
+use windows_sys::Win32::Storage::FileSystem::{FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_READ};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GetClientRect, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible,
     PostMessageW, SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_CLOSE, WM_NULL,
@@ -73,9 +76,29 @@ fn cli(cmd: &mut Command, operation: &str) -> Result<()> {
     Ok(())
 }
 
+#[derive(Clone, Copy)]
+enum Screen {
+    Index,
+    Studio,
+}
+
+impl Screen {
+    fn title(self) -> &'static str {
+        match self {
+            Self::Index => "Bloatmark · Index",
+            Self::Studio => "Bloatmark · Studio",
+        }
+    }
+
+    fn matches(self, title: &[u16]) -> bool {
+        title.iter().copied().eq(self.title().encode_utf16())
+    }
+}
+
 struct Window {
     pid: u32,
     handle: HWND,
+    screen: Screen,
 }
 
 unsafe extern "system" fn find(hwnd: HWND, data: LPARAM) -> i32 {
@@ -87,7 +110,7 @@ unsafe extern "system" fn find(hwnd: HWND, data: LPARAM) -> i32 {
     let mut title = [0u16; 128];
     let mut bounds = RECT::default();
     // SAFETY: hwnd is a borrowed top-level window and all outputs are writable.
-    // Only the freshly launched child's visible Index can be selected.
+    // Only the freshly launched child's intended visible screen can be selected.
     unsafe {
         if GetWindowThreadProcessId(hwnd, &mut pid) != 0
             && pid == window.pid
@@ -97,12 +120,7 @@ unsafe extern "system" fn find(hwnd: HWND, data: LPARAM) -> i32 {
             && bounds.bottom > bounds.top
         {
             let count = GetWindowTextW(hwnd, title.as_mut_ptr(), title.len() as i32);
-            if count > 0
-                && title[..count as usize]
-                    .iter()
-                    .copied()
-                    .eq("Bloatmark · Index".encode_utf16())
-            {
+            if count > 0 && window.screen.matches(&title[..count as usize]) {
                 window.handle = hwnd;
                 return 0;
             }
@@ -111,20 +129,24 @@ unsafe extern "system" fn find(hwnd: HWND, data: LPARAM) -> i32 {
     1
 }
 
-fn index(child: &mut Child) -> Result<()> {
+fn desktop(child: &mut Child, screen: Screen) -> Result<()> {
+    let title = screen.title();
     let start = Instant::now();
     loop {
         if let Some(status) = child.try_wait()? {
             return Err(fail(&format!(
-                "Index exited before it became visible ({status})"
+                "{title} exited before it became visible ({status})"
             )));
         }
         if start.elapsed() >= Duration::from_secs(120) {
-            return Err(fail("no responsive Bloatmark Index on the active desktop"));
+            return Err(fail(&format!(
+                "no responsive {title} on the active desktop"
+            )));
         }
         let mut window = Window {
             pid: child.id(),
             handle: std::ptr::null_mut(),
+            screen,
         };
         // SAFETY: this synchronous call borrows window until it returns.
         unsafe { EnumWindows(Some(find), (&mut window as *mut Window) as LPARAM) };
@@ -152,7 +174,7 @@ fn index(child: &mut Child) -> Result<()> {
                 if unsafe { PostMessageW(hwnd, WM_CLOSE, 0, 0) } == 0
                     || wait_for(child, Duration::from_secs(30))? != 0
                 {
-                    return Err(fail("Bloatmark Index failed to close normally"));
+                    return Err(fail(&format!("{title} failed to close normally")));
                 }
                 return Ok(());
             }
@@ -161,7 +183,31 @@ fn index(child: &mut Child) -> Result<()> {
     }
 }
 
-pub(super) fn launch(exe: &Path, first: bool, reports: &Path) -> Result<()> {
+fn pin_exe(path: &Path, approved: &str) -> Result<File> {
+    portable::check_path(path)?;
+    let file = File::options()
+        .read(true)
+        .share_mode(FILE_SHARE_READ)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(path)?;
+    if portable::digest(&portable::read_local(path, portable::MAX_TOTAL)?) != approved {
+        return Err(fail("installed executable changed before launch"));
+    }
+    Ok(file)
+}
+
+pub(super) fn launch(package: &Package, first: bool, reports: &Path) -> Result<()> {
+    let exe = package.fixture.exe();
+    // For the full release, pin both reviewed images from the digest check
+    // through the last UI exit. No path or command comes from the job.
+    let _pins = if package.fixture.alpha() {
+        Some((
+            pin_exe(exe, &package.exe_hash)?,
+            pin_exe(Path::new(STUDIO_EXE), release::STUDIO_SHA256)?,
+        ))
+    } else {
+        None
+    };
     let work = profile()?;
     if first {
         portable::new_dir(&work)?;
@@ -209,13 +255,51 @@ pub(super) fn launch(exe: &Path, first: bool, reports: &Path) -> Result<()> {
         }
     }
     let mut child = command(exe, &work).args(["index", "open"]).spawn()?;
-    index(&mut child)?;
+    desktop(&mut child, Screen::Index)?;
+    if package.fixture.alpha() {
+        check_project(reports)?;
+        let mut studio = command(Path::new(STUDIO_EXE), &work)
+            .arg(work.join(SAVED))
+            .spawn()?;
+        desktop(&mut studio, Screen::Studio)?;
+    }
     check_project(reports)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_requested_application_window_counts() {
+        for (title, index, studio) in [
+            ("Bloatmark · Index", true, false),
+            ("Bloatmark · Studio", false, true),
+            ("Bloatmark Studio", false, false),
+            ("Bloatmark · Studio - error", false, false),
+            ("Bloatmark · Home", false, false),
+            ("", false, false),
+        ] {
+            let utf16: Vec<_> = title.encode_utf16().collect();
+            assert_eq!(Screen::Index.matches(&utf16), index);
+            assert_eq!(Screen::Studio.matches(&utf16), studio);
+        }
+    }
+
+    #[test]
+    fn approved_image_cannot_be_modified_during_launch() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("fixture.bin");
+        let original = b"reviewed fixture";
+        std::fs::write(&path, original).unwrap();
+        let digest = portable::digest(original);
+        let lock = pin_exe(&path, &digest).unwrap();
+        assert!(File::options().write(true).open(&path).is_err());
+        drop(lock);
+        std::fs::write(&path, b"other fixture").unwrap();
+        assert!(pin_exe(&path, &digest).is_err());
+    }
+
     #[test]
     fn only_a_saved_copy_with_the_exact_recorded_decision_passes() {
         assert!(approved_copy(ORIGINAL).is_err());

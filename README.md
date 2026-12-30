@@ -17,6 +17,10 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/Kelll31/Bloatmark/releases/download/v0.1.0-alpha.1/Bloatmark-0.1.0-alpha.1-windows-x64.msi"><b>Windows x64 installer · Alpha 1 (MSI)</b></a> · <a href="docs/ALPHA1-MSI.md">Install and remove</a>
+</p>
+
+<p align="center">
   <a href="https://github.com/Kelll31/Bloatmark/releases/tag/v0.1.0-alpha.1"><img src="docs/readme/release.svg" alt="Release notes for v0.1.0-alpha.1"></a>
   <a href="https://github.com/Kelll31/Bloatmark/releases/download/v0.1.0-alpha.1/SHA256SUMS"><img src="docs/readme/sha256.svg" alt="Download SHA-256 checksums"></a>
   <a href="docs/STATUS.md"><img src="docs/readme/status-en.svg" alt="Project status"></a>
@@ -37,9 +41,12 @@
 
 The demo compares two versions of Cedar and shows what each leaves behind after uninstall. Open a row to inspect individual trials. Use Studio to review which changes belong in a deployment package.
 
-### Try the portable build
+### Try Bloatmark Alpha 1
 
-This portable alpha for Windows x64 includes executables without Authenticode signatures. Check the ZIP’s SHA-256 against `SHA256SUMS`, then extract it into a writable folder.
+The MSI and Windows executables are unsigned. Check the [MSI checksum](https://github.com/Kelll31/Bloatmark/releases/download/v0.1.0-alpha.1/Bloatmark-0.1.0-alpha.1-windows-x64.msi.sha256) before installing or compare the portable ZIP with `SHA256SUMS`.
+
+- **MSI** · Run the installer with administrator approval. Open **Bloatmark** or **Bloatmark Studio** from Start. Save projects and imported objects to a writable folder.
+- **Portable ZIP** · Extract the whole archive into a writable folder. The demo runs offline without installation or administrator privileges.
 
 Open **bloatmark.exe** and choose **Open demo**. Select Cedar 1.1.0, open **Compare** and press **X** to switch the baseline. Open **bloatmark-studio.exe** for the separate 14-entry plan exercise. Both applications work offline. **START.html** also links to the prebuilt report, catalog and recognition gallery.
 

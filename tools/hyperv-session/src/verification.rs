@@ -101,7 +101,7 @@ impl History {
         if self.index == 0 {
             self.fingerprint("services.sha256")?;
         }
-        if self.index == 1 && inputs.kind == Kind::Bloatmark {
+        if self.index == 1 && inputs.kind != Kind::Cedar {
             self.fingerprint("reviewed.sha256")?;
         }
         if stage == STAGES[5] {

@@ -33,6 +33,10 @@ pub(crate) fn file_identity(app_id: &str, relative: &str) -> (String, String) {
     (key, guid)
 }
 
+pub(crate) fn file_id(app_id: &str, relative: &str) -> String {
+    name("F", &file_identity(app_id, relative).0)
+}
+
 pub(crate) fn upgrade_code(app_id: &str) -> String {
     identity("upgrade", app_id)
 }
@@ -66,6 +70,7 @@ pub(crate) struct Project {
     pub directories: Vec<Directory>,
     pub files: Vec<Payload>,
     pub registry_guid: Option<String>,
+    pub release: Option<crate::release::Profile>,
 }
 
 impl Project {
@@ -140,6 +145,44 @@ impl Project {
         )
     }
 
+    /// Only the fixed, checksum-pinned desktop release may import its bundled
+    /// SQLite demo or author two shortcuts. Ordinary imports stay restricted.
+    pub(crate) fn desktop(
+        profile: crate::release::Profile,
+        files: &BTreeMap<&str, String>,
+        objects: BTreeMap<String, Vec<u8>>,
+    ) -> Result<Self> {
+        let targets: Vec<_> = files.keys().map(|name| format!("app/{name}")).collect();
+        let mut selected: Vec<_> = targets
+            .iter()
+            .zip(files.values())
+            .map(|(target, hash)| ("file", target.as_str(), Some(hash.as_str())))
+            .collect();
+        selected.extend([
+            ("shortcut", "menu/Bloatmark.lnk", Some(profile.exe)),
+            (
+                "shortcut",
+                "menu/Bloatmark Studio.lnk",
+                Some(crate::release::STUDIO_SHA256),
+            ),
+        ]);
+        let mut project = Self::compose(crate::release::APP, profile.version, selected, |hash| {
+            objects
+                .get(hash)
+                .cloned()
+                .ok_or_else(|| Error::Verification("missing release object".into()))
+        })?;
+        project.release = Some(profile);
+        // The published ZIP contains this deliberately empty directory. The
+        // Index loader uses it to distinguish a bundled catalog from no site.
+        project.directories.push(Directory {
+            id: "SeriesFolder".into(),
+            parent: name("D", "/site/v1"),
+            name: "series".into(),
+        });
+        Ok(project)
+    }
+
     fn compose(
         app_id: &str,
         version: &str,
@@ -147,10 +190,11 @@ impl Project {
         mut read: impl FnMut(&str) -> Result<Vec<u8>>,
     ) -> Result<Self> {
         selected.sort_by_key(|e| e.1);
-        let shortcut = selected
+        let shortcuts: BTreeSet<_> = selected
             .iter()
-            .find(|e| e.0 == "shortcut")
-            .and_then(|e| e.2);
+            .filter(|e| e.0 == "shortcut")
+            .filter_map(|e| e.2)
+            .collect();
         let registry = selected.iter().any(|e| e.0 == "registry");
         let key = serde_json::to_string(&(app_id, version, &selected))?;
         let mut project = Self {
@@ -161,6 +205,7 @@ impl Project {
             directories: vec![],
             files: vec![],
             registry_guid: registry.then(|| identity("registry-version", app_id)),
+            release: None,
         };
         let mut dirs = BTreeMap::new();
         let mut used = 0;
@@ -215,25 +260,52 @@ impl Project {
                 target: target.to_owned(),
                 digest: hash.to_owned(),
                 bytes: payload,
-                shortcut: shortcut == Some(hash) && leaf.to_ascii_lowercase().ends_with(".exe"),
+                shortcut: shortcuts.contains(hash) && leaf.to_ascii_lowercase().ends_with(".exe"),
             });
         }
         Ok(project)
     }
 
     pub fn product_icon(&self) -> Option<&'static [u8]> {
-        self.files
-            .iter()
-            .any(|f| bloatmark_example(&self.app_id, &f.target))
-            .then_some(include_bytes!("../../../assets/brand/Bloatmark.ico"))
+        (self.release.is_some()
+            || self
+                .files
+                .iter()
+                .any(|f| bloatmark_example(&self.app_id, &f.target)))
+        .then_some(include_bytes!("../../../assets/brand/Bloatmark.ico"))
     }
 
     pub fn display_name(&self) -> &str {
-        if self.product_icon().is_some() {
+        if let Some(profile) = self.release {
+            profile.display
+        } else if self.product_icon().is_some() {
             "Bloatmark"
         } else {
             &self.app_id
         }
+    }
+
+    pub fn manufacturer(&self) -> &'static str {
+        if self.release.is_some() {
+            crate::release::APP
+        } else {
+            PUBLISHER
+        }
+    }
+
+    pub fn menu_item(&self, file: &Payload) -> (&'static str, &str) {
+        if self.release.is_none() {
+            ("StartLink", self.display_name())
+        } else if file.target == "app/bloatmark-studio.exe" {
+            ("StudioLink", "Bloatmark Studio")
+        } else {
+            ("StartLink", "Bloatmark")
+        }
+    }
+
+    pub fn series_guid(&self) -> Option<String> {
+        self.release
+            .map(|_| identity("directory-component", "Bloatmark/site/v1/series"))
     }
 
     pub fn has_shortcut(&self) -> bool {

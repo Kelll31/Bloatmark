@@ -2,9 +2,8 @@
 //! This command never mounts a disk, executes a package or contacts a VM.
 mod events;
 use crate::{
-    Result, ensure,
+    Result, Suite, alpha, ensure, hardware,
     inputs::{self, Pair, Plan, regular},
-    location,
     recovery::{data, small},
     repeat,
 };
@@ -59,11 +58,64 @@ fn manifest(dir: &Path) -> Result<usize> {
     Ok(names.len())
 }
 
+// Compare the pre-boot host snapshots, with no live VM, volume or VHD access.
+// Paths recorded by Hyper-V are data to compare, never inputs to open.
+fn identities(root: &Path, kind: &str, owner: &str, vm: &str) -> Result<()> {
+    let dir = root.join(kind);
+    let name = hardware::name(Uuid::parse_str(owner)?, kind);
+    let ledger = small(&root.join("base.sha256"))?;
+    let base = ledger
+        .strip_suffix("  Base.vhdx\n")
+        .filter(|d| inputs::hex_digest(d))
+        .ok_or("bad base digest")?;
+    let hw = data(&dir.join("hardware.json"))?;
+    let inv = data(&dir.join("inventory.json"))?;
+    let guest = &inv["guest"];
+    ensure(
+        hw["id"] == vm
+            && hw["name"] == name
+            && hw["state"] == "Off"
+            && hw["generation"] == 2
+            && hw["ram"] == 8_589_934_592_u64
+            && hw["vcpus"] == 4
+            && hw["disks"] == 0
+            && hw["secureboot"] == "On"
+            && hw["tpm"] == true
+            && hw["resolution"] == json!([1920, 1080])
+            && hw["network_adapters"] == 0
+            && hw["dvd_drives"] == 0,
+        "empty alpha hardware profile differs from plan",
+    )?;
+    ensure(
+        inv["owner"] == owner
+            && inv["vm_id"] == vm
+            && inv["name"] == name
+            && inv["image_sha256"] == base
+            && inv["disk"] == serde_json::to_value(dir.join("Windows.vhdx"))?
+            && guest["profile"] == "win11-verify-v1"
+            && guest["generation"] == hw["generation"]
+            && guest["memory"] == hw["ram"]
+            && guest["processor_count"] == hw["vcpus"]
+            && guest["resolution"] == hw["resolution"]
+            && guest["tpm"] == hw["tpm"]
+            && guest["dynamic"] == false
+            && guest["secure_boot"] == hw["secureboot"]
+            && guest["disk_bytes"] == inputs::PARENT_BYTES
+            && guest["checkpoint"] == "Disabled"
+            && guest["network_adapters"] == 0
+            && guest["dvd_drives"] == 0,
+        "deployed alpha image, disk or guest profile differs from plan",
+    )
+}
+
 fn product(root: &Path, pair: &Pair, owner: &str, agent: &str) -> Result<Value> {
     let folder = root.join(pair.name);
     let id = small(&folder.join("created.id"))?;
     let vm = Uuid::parse_str(&id)?;
     ensure(!vm.is_nil() && vm.to_string() == id, "bad VM ID")?;
+    if alpha::profile(pair.name) {
+        identities(root, pair.name, owner, &id)?;
+    }
     let dir = folder.join("evidence");
     let files = manifest(&dir)?;
     let logs = dir.join("logs");
@@ -103,7 +155,13 @@ fn product(root: &Path, pair: &Pair, owner: &str, agent: &str) -> Result<Value> 
                 .is_some_and(inputs::hex_digest),
         "missing offline removal or preservation receipt",
     )?;
-    if pair.name == "bloatmark" {
+    if alpha::profile(pair.name) {
+        ensure(
+            disk["studio_shortcut_absent"] == true,
+            "missing Studio shortcut removal receipt",
+        )?;
+    }
+    if pair.name == "bloatmark" || alpha::profile(pair.name) {
         ensure(
             disk["project_sha256"] == small(&reports.join("reviewed.sha256"))?,
             "offline project hash differs",
@@ -121,14 +179,17 @@ fn product(root: &Path, pair: &Pair, owner: &str, agent: &str) -> Result<Value> 
     )
 }
 
-pub(crate) fn run(pin: &str, owner: &str) -> Result<()> {
+pub(crate) fn run(pin: &str, owner: &str, suite: Suite) -> Result<()> {
     let id = Uuid::parse_str(owner)?;
     ensure(
         id.to_string() == owner && inputs::hex_digest(pin),
         "expected reviewed pin and canonical owner ID",
     )?;
-    let location = location(&std::env::current_dir()?, id)?;
-    let root = repeat::from_root(&location, id, pin)?.root;
+    let location = suite.destination(id)?;
+    let root = match suite {
+        Suite::Lab => repeat::from_root(&location, id, pin)?.root,
+        Suite::Alpha => location,
+    };
     let stored = data(&root.join("inputs.json"))?;
     let hash = |name: &str| -> Result<String> {
         Ok(stored[name]
@@ -144,7 +205,10 @@ pub(crate) fn run(pin: &str, owner: &str) -> Result<()> {
         agent: hash("agent")?,
         session: hash("session")?,
         controller: hash("controller")?,
-        pairs: inputs::fixed_pairs(inputs::Fixtures::previous(&stored["pairs"])?)?,
+        pairs: match suite {
+            Suite::Lab => inputs::fixed_pairs(inputs::Fixtures::previous(&stored["pairs"])?)?,
+            Suite::Alpha => alpha::pairs()?,
+        },
     };
     ensure(
         plan.pin()? == pin
@@ -171,12 +235,11 @@ pub(crate) fn run(pin: &str, owner: &str) -> Result<()> {
         products[0]["vm"] != products[1]["vm"],
         "two different VM IDs required",
     )?;
-    println!(
-        "{}",
-        serde_json::to_string_pretty(
-            &json!({"schema_version":1,"pin":pin,"owner":owner,"products":products})
-        )?
-    );
+    let mut output = json!({"schema_version":1,"pin":pin,"owner":owner,"products":products});
+    if suite == Suite::Alpha {
+        output["release_sha256"] = plan.pairs[0].a.sha256.clone().into();
+    }
+    println!("{}", serde_json::to_string_pretty(&output)?);
     Ok(())
 }
 

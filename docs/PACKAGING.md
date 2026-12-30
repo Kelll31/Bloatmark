@@ -1,5 +1,7 @@
 # Packaging and independent verification
 
+For the [Bloatmark Alpha 1 installer](ALPHA1-MSI.md), see the download, checksum, public build command and Windows 11 verification. The examples below use separate lab packages.
+
 Bloatmark imports an owned portable directory into a private SHA-256 object store. The editor and CLI share the same review, source integrity and build checks. The host can inspect and compile packages without installing anything. Only the separate verifier in an enrolled, disposable Windows guest runs a package.
 
 ## Reproduce the Cedar pair

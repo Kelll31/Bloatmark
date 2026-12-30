@@ -52,12 +52,14 @@ fn document(root: &Path, path: &str, expected: Option<&[u8]>) -> Result<String> 
     inputs::sha(&abs)
 }
 
+const STUDIO_LINK: &str = r"ProgramData\Microsoft\Windows\Start Menu\Programs\Bloatmark Studio.lnk";
+const CLI_LINK: &str = r"ProgramData\Microsoft\Windows\Start Menu\Programs\Bloatmark.lnk";
+const ALPHA_APP: &str = r"Program Files\Bloatmark";
+
 fn inspect(root: &Path, reports: &Path, kind: &str) -> Result<Value> {
     let (app, link) = match kind {
-        "bloatmark" => (
-            r"Program Files\local.bloatmark",
-            r"ProgramData\Microsoft\Windows\Start Menu\Programs\Bloatmark.lnk",
-        ),
+        "bloatmark" => (r"Program Files\local.bloatmark", CLI_LINK),
+        crate::alpha::INSTALL | crate::alpha::UPGRADE => (ALPHA_APP, CLI_LINK),
         "cedar" => (
             r"Program Files\local.cedar",
             r"ProgramData\Microsoft\Windows\Start Menu\Programs\local.cedar.lnk",
@@ -74,6 +76,13 @@ fn inspect(root: &Path, reports: &Path, kind: &str) -> Result<Value> {
     )?;
     let mut data =
         json!({"schema_version":1,"kind":kind,"directory_absent":true,"shortcut_absent":true});
+    if crate::alpha::profile(kind) {
+        ensure(
+            !present(root, STUDIO_LINK, true)?,
+            "installed Studio shortcut remained after shutdown",
+        )?;
+        data["studio_shortcut_absent"] = true.into();
+    }
     if kind == "cedar" {
         data["project_sha256"] = document(root, CEDAR, Some(b"Cedar project\r\n"))?.into();
         data["preferences_sha256"] =
@@ -124,6 +133,32 @@ mod tests {
             b"leftover",
         )?;
         assert!(inspect(root, root, "cedar").is_err());
+        Ok(())
+    }
+    #[test]
+    fn alpha_requires_retained_user_data_and_complete_machine_cleanup() -> Result<()> {
+        for kind in [crate::alpha::INSTALL, crate::alpha::UPGRADE] {
+            let disk = tempfile::tempdir()?;
+            let root = disk.path();
+            let inspect_disk = || inspect(root, root, kind);
+            put(root, BLOATMARK, b"saved project")?;
+            put(
+                root,
+                "reviewed.sha256",
+                inputs::digest(b"saved project").as_bytes(),
+            )?;
+            assert_eq!(inspect_disk()?["studio_shortcut_absent"], true);
+            for link in [STUDIO_LINK, CLI_LINK] {
+                put(root, link, b"leftover")?;
+                assert!(inspect_disk().is_err());
+                fs::remove_file(root.join(link))?;
+            }
+            put(root, BLOATMARK, b"changed")?;
+            assert!(inspect_disk().is_err());
+            put(root, BLOATMARK, b"saved project")?;
+            fs::create_dir_all(root.join(ALPHA_APP))?;
+            assert!(inspect_disk().is_err());
+        }
         Ok(())
     }
     #[test]

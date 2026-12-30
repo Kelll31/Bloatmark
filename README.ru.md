@@ -17,6 +17,10 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/Kelll31/Bloatmark/releases/download/v0.1.0-alpha.1/Bloatmark-0.1.0-alpha.1-windows-x64.msi"><b>Установщик для Windows x64 · Alpha 1 (MSI)</b></a> · <a href="docs/ALPHA1-MSI.md">Установка и удаление</a>
+</p>
+
+<p align="center">
   <a href="https://github.com/Kelll31/Bloatmark/releases/tag/v0.1.0-alpha.1"><img src="docs/readme/release.svg" alt="Описание выпуска v0.1.0-alpha.1"></a>
   <a href="https://github.com/Kelll31/Bloatmark/releases/download/v0.1.0-alpha.1/SHA256SUMS"><img src="docs/readme/sha256.svg" alt="Скачать контрольные суммы SHA-256"></a>
   <a href="docs/STATUS.md"><img src="docs/readme/status-ru.svg" alt="Статус проекта"></a>
@@ -34,9 +38,12 @@
 
 Демо показывает, сколько ресурсов потребляют две версии Cedar для Windows и какие файлы остаются после удаления. Нажми на строку, чтобы увидеть отдельные замеры. В Studio можно выбрать, какие изменения включить в пакет.
 
-## Первый запуск
+## Первый запуск Alpha 1
 
-Это портативная альфа для Windows x64. У EXE-файлов нет подписи Authenticode. Сверь SHA-256 архива с `SHA256SUMS` и распакуй ZIP в папку, куда можно записывать файлы. Для просмотра демо не нужны установка и права администратора.
+У MSI и EXE нет подписи Authenticode. Перед запуском сверь [SHA-256 установщика](https://github.com/Kelll31/Bloatmark/releases/download/v0.1.0-alpha.1/Bloatmark-0.1.0-alpha.1-windows-x64.msi.sha256) или проверь ZIP по файлу `SHA256SUMS`.
+
+- **MSI** · Подтверди установку с правами администратора. Открой **Bloatmark** или **Bloatmark Studio** через «Пуск». Для проектов и импортируемых файлов выбери папку с правом записи.
+- **Портативная версия** · Распакуй ZIP целиком в папку с правом записи. Демо работает без установки, подключения к сети и прав администратора.
 
 | Что открыть | Что попробовать |
 | --- | --- |

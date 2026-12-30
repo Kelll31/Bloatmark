@@ -1,5 +1,6 @@
-//! The only inputs are two predefined jobs. Never derive paths, processes,
+//! Accept only predefined verification jobs. Never derive paths, processes,
 //! users, commands, or privilege decisions from a guest-generated report.
+use bloatmark_packaging::release::{ALPHA_SHA256, NEXT_SHA256, PREVIOUS_SHA256};
 use bloatmark_packaging::{MATRIX, Verification};
 use serde::Deserialize;
 
@@ -39,6 +40,8 @@ impl Role {
 pub enum Kind {
     Cedar,
     Bloatmark,
+    AlphaInstall,
+    AlphaUpgrade,
 }
 
 fn single_line(bytes: &[u8]) -> &[u8] {
@@ -53,6 +56,8 @@ impl Kind {
         match single_line(bytes) {
             b"cedar" => Ok(Self::Cedar),
             b"bloatmark" => Ok(Self::Bloatmark),
+            b"alpha-install" => Ok(Self::AlphaInstall),
+            b"alpha-upgrade" => Ok(Self::AlphaUpgrade),
             _ => Err("invalid product selector".into()),
         }
     }
@@ -60,12 +65,16 @@ impl Kind {
         match self {
             Self::Cedar => "cedar",
             Self::Bloatmark => "bloatmark",
+            Self::AlphaInstall => "alpha-install",
+            Self::AlphaUpgrade => "alpha-upgrade",
         }
     }
     pub fn args(self, stage: Stage) -> Vec<&'static str> {
         match self {
             Self::Cedar => vec![stage.name],
-            Self::Bloatmark => vec!["bloatmark", stage.name],
+            Self::Bloatmark | Self::AlphaInstall | Self::AlphaUpgrade => {
+                vec![self.name(), stage.name]
+            }
         }
     }
 }
@@ -164,6 +173,10 @@ impl Job {
                 v.as_object().is_some_and(|o| o.len() == 3)
             }
             (Kind::Bloatmark, Some(a), Some(b)) => a != b && digest(a) && digest(b),
+            // These are directional. A test of replacing Alpha 1 cannot count
+            // as an upgrade to Alpha 1 or vice versa.
+            (Kind::AlphaInstall, Some(a), Some(b)) => a == ALPHA_SHA256 && b == NEXT_SHA256,
+            (Kind::AlphaUpgrade, Some(a), Some(b)) => a == PREVIOUS_SHA256 && b == ALPHA_SHA256,
             _ => false,
         };
         if !pair_ok

@@ -17,6 +17,10 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/Kelll31/Bloatmark/releases/download/v0.1.0-alpha.1/Bloatmark-0.1.0-alpha.1-windows-x64.msi"><b>Instalador para Windows x64 · Alpha 1 (MSI)</b></a> · <a href="docs/ALPHA1-MSI.md">Instalar y desinstalar</a>
+</p>
+
+<p align="center">
   <a href="https://github.com/Kelll31/Bloatmark/releases/tag/v0.1.0-alpha.1"><img src="docs/readme/release.svg" alt="Notas de la versión v0.1.0-alpha.1"></a>
   <a href="https://github.com/Kelll31/Bloatmark/releases/download/v0.1.0-alpha.1/SHA256SUMS"><img src="docs/readme/sha256.svg" alt="Descargar sumas de verificación SHA-256"></a>
   <a href="docs/STATUS.md"><img src="docs/readme/status-es.svg" alt="Estado del proyecto"></a>
@@ -34,9 +38,12 @@
 
 La demo compara dos versiones de Cedar para Windows y muestra qué archivos quedan tras la desinstalación. Abre una fila para consultar las mediciones de cada prueba. En Studio puedes elegir qué cambios incluir en el paquete de instalación.
 
-## Primer uso
+## Primer uso de Alpha 1
 
-Esta versión alfa para Windows x64 es portátil. Los ejecutables no llevan firma Authenticode. Compara el SHA-256 del ZIP con el valor de `SHA256SUMS` y extrae el archivo en una carpeta con permiso de escritura. Puedes probar la demo sin conexión ni privilegios de administrador.
+El MSI y los ejecutables no tienen firma Authenticode. Comprueba el [SHA-256 del instalador](https://github.com/Kelll31/Bloatmark/releases/download/v0.1.0-alpha.1/Bloatmark-0.1.0-alpha.1-windows-x64.msi.sha256) o verifica el ZIP con `SHA256SUMS`.
+
+- **MSI** · Autoriza la instalación con permisos de administrador. Abre **Bloatmark** o **Bloatmark Studio** desde Inicio. Elige una carpeta con permisos de escritura para los proyectos y los archivos importados.
+- **ZIP portátil** · Extrae todo el archivo en una carpeta con permisos de escritura. La demo funciona sin instalación, conexión a Internet ni privilegios de administrador.
 
 | Archivo | Acción |
 | --- | --- |

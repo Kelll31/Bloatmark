@@ -107,7 +107,7 @@ fn wix_binary() -> Result<PathBuf> {
 }
 
 fn finish(
-    plan: &Plan,
+    source_sha256: &str,
     project: &Project,
     out: &Path,
     backend: &str,
@@ -132,7 +132,7 @@ fn finish(
         status: "built_unverified".into(),
         file: "package.msi".into(),
         sha256: inspection.sha256.clone(),
-        source_sha256: plan.source_sha256.clone(),
+        source_sha256: source_sha256.into(),
         backend: backend.into(),
         toolchain: toolchain.into(),
         database_api: database_api.into(),
@@ -184,12 +184,22 @@ fn run_ice(out: &Path) -> Result<String> {
 impl PackageBackend for Native {
     fn build(&self, plan: &Plan, store: &Path, out: &Path) -> Result<Build> {
         let project = Project::resolve(plan, store)?;
-        let bytes = native::assemble(&project)?;
-        portable::new_dir(out)?;
-        portable::write_new(&out.join("package.msi"), &bytes)?;
-        drop(bytes);
-        finish(plan, &project, out, "native", "msi 0.11.1 / cab 0.6.0")
+        build_native(&project, &plan.source_sha256, out)
     }
+}
+
+pub(crate) fn build_native(project: &Project, source_sha256: &str, out: &Path) -> Result<Build> {
+    let bytes = native::assemble(project)?;
+    portable::new_dir(out)?;
+    portable::write_new(&out.join("package.msi"), &bytes)?;
+    drop(bytes);
+    finish(
+        source_sha256,
+        project,
+        out,
+        "native",
+        "msi 0.11.1 / cab 0.6.0",
+    )
 }
 
 impl PackageBackend for Wix {
@@ -216,7 +226,7 @@ impl PackageBackend for Wix {
                 output.status.code()
             )));
         }
-        finish(plan, &project, out, "wix", WIX_VERSION)
+        finish(&plan.source_sha256, &project, out, "wix", WIX_VERSION)
     }
 }
 

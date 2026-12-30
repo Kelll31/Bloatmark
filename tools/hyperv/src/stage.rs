@@ -66,6 +66,14 @@ impl Accounts {
     }
 }
 pub(crate) fn marker(plan: &Plan, owner: Uuid, vm: Uuid, base: &str) -> String {
+    let [first, last] = if crate::alpha::profile(plan.pairs[0].name) {
+        crate::alpha::CEDAR
+    } else {
+        [
+            plan.pairs[0].a.exe_sha256.as_str(),
+            plan.pairs[0].b.exe_sha256.as_str(),
+        ]
+    };
     format!(
         r#"schema_version = 1
 purpose = "verification"
@@ -77,8 +85,6 @@ cedar_v1_sha256 = "{first}"
 cedar_v2_sha256 = "{last}"
 "#,
         agent = plan.agent,
-        first = plan.pairs[0].a.exe_sha256,
-        last = plan.pairs[0].b.exe_sha256
     )
 }
 

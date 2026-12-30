@@ -3,16 +3,27 @@
 use super::*;
 use serde_json::json;
 
+const KINDS: [Kind; 4] = [
+    Kind::Cedar,
+    Kind::Bloatmark,
+    Kind::AlphaInstall,
+    Kind::AlphaUpgrade,
+];
+
 fn job_bytes(kind: Kind) -> Vec<u8> {
     let mut value = json!({
         "schema_version": 1,
         "baseline_sha256": "a".repeat(64),
         "candidate_sha256": "b".repeat(64),
     });
-    if kind == Kind::Bloatmark {
-        value["baseline_exe_sha256"] = json!("c".repeat(64));
-        value["candidate_exe_sha256"] = json!("d".repeat(64));
-    }
+    let pins = match kind {
+        Kind::Cedar => return value.to_string().into_bytes(),
+        Kind::Bloatmark => ("c".repeat(64), "d".repeat(64)),
+        Kind::AlphaInstall => (ALPHA_SHA256.into(), NEXT_SHA256.into()),
+        Kind::AlphaUpgrade => (PREVIOUS_SHA256.into(), ALPHA_SHA256.into()),
+    };
+    value["baseline_exe_sha256"] = json!(pins.0);
+    value["candidate_exe_sha256"] = json!(pins.1);
     value.to_string().into_bytes()
 }
 
@@ -43,7 +54,7 @@ fn synthetic(job: &Job, stage: Stage) -> Verification {
 
 #[test]
 fn selectors_are_closed() {
-    for kind in [Kind::Cedar, Kind::Bloatmark] {
+    for kind in KINDS {
         for suffix in ["", "\n", "\r\n"] {
             let text = format!("{}{suffix}", kind.name());
             assert_eq!(Kind::read(text.as_bytes()).unwrap(), kind);
@@ -55,6 +66,9 @@ fn selectors_are_closed() {
         "cedar ",
         "cedar\nbloatmark",
         "bloatmark --help",
+        "alpha",
+        "alpha-install relaunch",
+        "alpha-upgrade\nalpha-install",
         "cedar\n\n",
         "\u{feff}cedar",
         "../app.exe",
@@ -78,6 +92,8 @@ fn exact_stage_arguments_and_roles() {
     for (i, stage) in STAGES.into_iter().enumerate() {
         assert_eq!(Kind::Cedar.args(stage), [names[i]]);
         assert_eq!(Kind::Bloatmark.args(stage), ["bloatmark", names[i]]);
+        assert_eq!(Kind::AlphaInstall.args(stage), ["alpha-install", names[i]]);
+        assert_eq!(Kind::AlphaUpgrade.args(stage), ["alpha-upgrade", names[i]]);
         assert_eq!(
             stage.role,
             if i % 2 == 0 {
@@ -125,7 +141,7 @@ fn credential_bounds_no_echo_or_extra_lines() {
 
 #[test]
 fn pin_schema_bound_to_product() {
-    for kind in [Kind::Cedar, Kind::Bloatmark] {
+    for kind in KINDS {
         let bytes = job_bytes(kind);
         assert!(Job::parse(kind, &bytes).is_ok());
         let other = if kind == Kind::Cedar {
@@ -147,6 +163,27 @@ fn pin_schema_bound_to_product() {
             bad[field] = replacement;
             assert!(Job::parse(kind, bad.to_string().as_bytes()).is_err());
         }
+    }
+}
+
+#[test]
+fn alpha_jobs_require_the_exact_pinned_pair_in_order() {
+    for (kind, other) in [
+        (Kind::AlphaInstall, Kind::AlphaUpgrade),
+        (Kind::AlphaUpgrade, Kind::AlphaInstall),
+    ] {
+        assert!(Job::parse(kind, &job_bytes(other)).is_err());
+        assert!(Job::parse(kind, &job_bytes(Kind::Bloatmark)).is_err());
+        let value: serde_json::Value = serde_json::from_slice(&job_bytes(kind)).unwrap();
+        for field in ["baseline_exe_sha256", "candidate_exe_sha256"] {
+            let mut changed = value.clone();
+            changed[field] = json!("e".repeat(64));
+            assert!(Job::parse(kind, &serde_json::to_vec(&changed).unwrap()).is_err());
+        }
+        let mut reversed = value.clone();
+        reversed["candidate_exe_sha256"] = value["baseline_exe_sha256"].clone();
+        reversed["baseline_exe_sha256"] = value["candidate_exe_sha256"].clone();
+        assert!(Job::parse(kind, &serde_json::to_vec(&reversed).unwrap()).is_err());
     }
 }
 
@@ -193,7 +230,7 @@ cedar_v2_sha256="{}"
 
 #[test]
 fn all_six_transitions_and_downgrade_codes() {
-    for kind in [Kind::Cedar, Kind::Bloatmark] {
+    for kind in KINDS {
         let job = Job::parse(kind, &job_bytes(kind)).unwrap();
         for refused in [1603, 1638] {
             let mut previous = None;

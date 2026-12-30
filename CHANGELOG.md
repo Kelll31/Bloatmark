@@ -2,7 +2,9 @@
 
 ## [0.1.0-alpha.1](https://github.com/Kelll31/Bloatmark/releases/tag/v0.1.0-alpha.1) · 2026-12-30
 
-First public alpha for Windows x64. Extract the portable archive and choose **Open demo**. Cedar measurements are synthetic. The EXEs have no Authenticode signature.
+First public alpha for Windows x64. Use the [Alpha 1 installer](docs/ALPHA1-MSI.md) or extract the portable archive, then choose **Open demo**. Cedar measurements are synthetic. The MSI and EXEs have no Authenticode signature.
+
+The installer was added to the release after the original tag. It contains the original Windows application files. Its own SHA-256 and Windows 11 verification are recorded separately.
 
 * Added an offline Cedar comparison, SQLite storage, metric-level eligibility, budgets, evidence inspection and script-free HTML reports.
 * Added the horizontal Iced desktop for Index, Report, Compare, Lab and Studio, plus diagnostic and review tools. The desktop supports English, Russian and Spanish, two themes, reduced motion and keyboard navigation.

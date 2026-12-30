@@ -74,7 +74,7 @@ pub(crate) fn checked_copy(from: &Path, to: &Path, hash: &str) -> Result<()> {
     ensure(sha(to)? == hash, "staged file digest changed")
 }
 
-fn load_json(path: &Path) -> Result<Value> {
+pub(crate) fn load_json(path: &Path) -> Result<Value> {
     regular(path)?;
     ensure(
         path.metadata()?.len() < 1024 * 1024,
@@ -175,7 +175,7 @@ impl Pair {
     pub(crate) fn job(&self) -> Value {
         let mut job = serde_json::json!({"schema_version":1,
             "baseline_sha256":self.a.sha256,"candidate_sha256":self.b.sha256});
-        if self.name == "bloatmark" {
+        if self.name == "bloatmark" || crate::alpha::profile(self.name) {
             job["baseline_exe_sha256"] = Value::String(self.a.exe_sha256.clone());
             job["candidate_exe_sha256"] = Value::String(self.b.exe_sha256.clone());
         }
@@ -284,6 +284,10 @@ pub(crate) struct Plan {
 
 impl Plan {
     pub(crate) fn load() -> Result<Self> {
+        Self::with_pairs(pairs()?)
+    }
+
+    pub(crate) fn with_pairs(pairs: [Pair; 2]) -> Result<Self> {
         for p in [AGENT, RUNNER, ISO] {
             regular(Path::new(p))?;
         }
@@ -296,7 +300,7 @@ impl Plan {
             agent: sha(Path::new(AGENT))?,
             session: sha(Path::new(RUNNER))?,
             controller: sha(&std::env::current_exe()?)?,
-            pairs: pairs()?,
+            pairs,
         })
     }
     pub(crate) fn pin(&self) -> Result<String> {

@@ -1,10 +1,7 @@
 //! Windows Installer database v500. Keep authoring data strongly separated
 //! from queries. Only standard actions appear in the execution sequence.
 use super::{Db, guid, version::Columns};
-use crate::{
-    Result,
-    project::{PUBLISHER, Project},
-};
+use crate::{Result, project::Project};
 use msi::{
     Column, Insert, Value,
     Value::{Int, Null},
@@ -63,7 +60,7 @@ pub(super) fn write(db: &mut Db, p: &Project, versions: &Columns) -> Result<()> 
             vec![text("ProductVersion"), text(&p.version)],
             vec![text("ProductLanguage"), text("1033")],
             vec![text("ProductName"), text(p.display_name())],
-            vec![text("Manufacturer"), text(PUBLISHER)],
+            vec![text("Manufacturer"), text(p.manufacturer())],
             vec![text("ALLUSERS"), text("1")],
             vec![text("INSTALLLEVEL"), text("1")],
             vec![text("SecureCustomProperties"), text("BM_OLDER;BM_NEWER")],
@@ -239,6 +236,17 @@ pub(super) fn write(db: &mut Db, p: &Project, versions: &Columns) -> Result<()> 
         ]);
         mappings.push(vec![text("Application"), text("ProductReg")]);
     }
+    if let Some(folder) = p.series_guid() {
+        components.push(vec![
+            text("SeriesComponent"),
+            guid(&folder),
+            text("SeriesFolder"),
+            Int(256),
+            Null,
+            Null,
+        ]);
+        mappings.push(vec![text("Application"), text("SeriesComponent")]);
+    }
     table(
         db,
         "Component",
@@ -327,7 +335,24 @@ pub(super) fn write(db: &mut Db, p: &Project, versions: &Columns) -> Result<()> 
             ]],
         )?;
     }
-    if let Some(f) = p.files.iter().find(|f| f.shortcut) {
+    if p.release.is_some() {
+        table(
+            db,
+            "CreateFolder",
+            vec![
+                Column::build("Directory_")
+                    .primary_key()
+                    .foreign_key("Directory", 1)
+                    .id_string(72),
+                Column::build("Component_")
+                    .primary_key()
+                    .foreign_key("Component", 1)
+                    .id_string(72),
+            ],
+            vec![vec![text("SeriesFolder"), text("SeriesComponent")]],
+        )?;
+    }
+    if p.has_shortcut() {
         table(
             db,
             "Shortcut",
@@ -352,24 +377,32 @@ pub(super) fn write(db: &mut Db, p: &Project, versions: &Columns) -> Result<()> 
                 field("DescriptionResourceDLL", 255),
                 Column::build("DescriptionResourceId").nullable().int32(),
             ],
-            vec![vec![
-                text("StartLink"),
-                text("ProgramMenuFolder"),
-                filename('S', 0, p.display_name()),
-                text(&f.component),
-                text("Application"),
-                Null,
-                Null,
-                Null,
-                Null,
-                Null,
-                Int(1),
-                text("INSTALLFOLDER"),
-                Null,
-                Null,
-                Null,
-                Null,
-            ]],
+            p.files
+                .iter()
+                .filter(|f| f.shortcut)
+                .enumerate()
+                .map(|(index, f)| {
+                    let (id, name) = p.menu_item(f);
+                    vec![
+                        text(id),
+                        text("ProgramMenuFolder"),
+                        filename('S', index, name),
+                        text(&f.component),
+                        text("Application"),
+                        Null,
+                        Null,
+                        Null,
+                        Null,
+                        Null,
+                        Int(1),
+                        text("INSTALLFOLDER"),
+                        Null,
+                        Null,
+                        Null,
+                        Null,
+                    ]
+                })
+                .collect(),
         )?;
     }
     let mut actions = vec![

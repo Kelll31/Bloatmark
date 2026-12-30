@@ -10,9 +10,15 @@ fn main() -> std::process::ExitCode {
                 stage.to_str().unwrap_or_default(),
             )
         }
+        [name, stage] if name == "alpha-install" => {
+            bloatmark_packaging::run_alpha_install_stage(stage.to_str().unwrap_or_default())
+        }
+        [name, stage] if name == "alpha-upgrade" => {
+            bloatmark_packaging::run_alpha_upgrade_stage(stage.to_str().unwrap_or_default())
+        }
         _ => {
             eprintln!(
-                "Usage: bloatmark-verify-guest [bloatmark] install|launch|upgrade|relaunch|uninstall|residue"
+                "Usage: bloatmark-verify-guest [bloatmark|alpha-install|alpha-upgrade] install|launch|upgrade|relaunch|uninstall|residue"
             );
             return 2.into();
         }

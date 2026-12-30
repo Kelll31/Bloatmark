@@ -1,6 +1,6 @@
 //! Parse only the patterns written by this lab's en-US, verbose MSI sessions.
 //! A new log dialect is a reason for review, never a successful match.
-use crate::{Result, ensure, inputs::Pair};
+use crate::{Result, alpha, ensure, inputs::Pair};
 
 pub(super) fn decode(bytes: &[u8]) -> Result<String> {
     let source = bytes
@@ -36,18 +36,45 @@ fn property(text: &str, name: &str, value: &str) -> bool {
     field(text, 'S', name, value)
 }
 
-fn removed(text: &str, product: &crate::inputs::Package, exe: &str, link: &str) -> bool {
+struct Layout {
+    directory: &'static str,
+    entries: &'static [(&'static str, &'static str)],
+}
+
+fn layout(kind: &str) -> Result<Layout> {
+    match kind {
+        "cedar" => Ok(Layout {
+            directory: "local.cedar",
+            entries: &[("Cedar.exe", "local.cedar")],
+        }),
+        "bloatmark" => Ok(Layout {
+            directory: "local.bloatmark",
+            entries: &[("bloatmark.exe", "Bloatmark")],
+        }),
+        alpha::INSTALL | alpha::UPGRADE => Ok(Layout {
+            directory: "Bloatmark",
+            entries: &[
+                ("bloatmark.exe", "Bloatmark"),
+                ("bloatmark-studio.exe", "Bloatmark Studio"),
+            ],
+        }),
+        _ => Err("unknown installer profile".into()),
+    }
+}
+
+fn removed(text: &str, product: &crate::inputs::Package, app: &Layout) -> bool {
     op(
         text,
         "ProductInfo",
         &format!("ProductKey={},", product.product),
-    ) && op(text, "FileRemove", &format!("FileName={exe},"))
-        && op(text, "ShortcutRemove", &format!("|{link})"))
-        && op(
-            text,
-            "ProductUnregister",
-            &format!("UpgradeCode={})", product.family),
-        )
+    ) && app.entries.iter().all(|(exe, link)| {
+        op(text, "FileRemove", &format!("FileName={exe},"))
+            && op(text, "ShortcutRemove", &format!("|{link})"))
+    }) && op(
+        text,
+        "ProductUnregister",
+        &format!("UpgradeCode={})", product.family),
+    )
 }
 
 fn op(text: &str, name: &str, token: &str) -> bool {
@@ -116,6 +143,13 @@ pub(super) fn check(text: &str, pair: &Pair, log: &str, code: i32) -> Result<&'s
             && property(text, "UpgradeCode", &p.family),
         "wrong product, family or version in installer properties",
     )?;
+    let app = layout(pair.name)?;
+    if alpha::profile(pair.name) {
+        ensure(
+            property(text, "ProductName", alpha::product_name(&p.version)?),
+            "unexpected release product name",
+        )?;
+    }
     if log == "downgrade.log" {
         // 1638 is a legitimate Installer refusal but does not demonstrate
         // this package's custom launch condition.
@@ -130,25 +164,17 @@ pub(super) fn check(text: &str, pair: &Pair, log: &str, code: i32) -> Result<&'s
         code == 0 && action(text, "InstallFinalize", 1),
         "missing successful installation transaction",
     )?;
-    let exe = if pair.name == "cedar" {
-        "Cedar.exe"
-    } else {
-        "bloatmark.exe"
-    };
-    let link = if pair.name == "cedar" {
-        "local.cedar"
-    } else {
-        "Bloatmark"
-    };
     if log == "uninstall.log" {
         ensure(
-            property(text, "REMOVE", "ALL") && removed(text, b, exe, link),
+            property(text, "REMOVE", "ALL") && removed(text, b, &app),
             "candidate uninstall lacks removal or unregistration records",
         )?;
         return Ok("candidate removal, executable, shortcut and product unregistration");
     }
     ensure(
-        op(text, "FileCopy", &format!("DestName={exe},")),
+        app.entries
+            .iter()
+            .all(|(exe, _)| op(text, "FileCopy", &format!("DestName={exe},"))),
         "executable copy missing",
     )?;
     if log == "repair.log" {
@@ -160,23 +186,21 @@ pub(super) fn check(text: &str, pair: &Pair, log: &str, code: i32) -> Result<&'s
     }
     ensure(
         op(text, "ProductInfo", &format!("ProductKey={},", p.product))
-            && op(
-                text,
-                "ComponentRegister",
-                &format!(
-                    r"KeyPath=C:\Program Files\local.{}\{},State=3,",
-                    pair.name, exe
-                ),
-            )
+            && app.entries.iter().all(|(exe, link)| {
+                op(
+                    text,
+                    "ComponentRegister",
+                    &format!(r"KeyPath=C:\Program Files\{}\{exe},State=3,", app.directory),
+                ) && op(
+                    text,
+                    "ShortcutCreate",
+                    &format!("|{link},Feature=Application,"),
+                )
+            })
             && op(
                 text,
                 "ProductRegister",
                 &format!("UpgradeCode={},VersionString={},", p.family, p.version),
-            )
-            && op(
-                text,
-                "ShortcutCreate",
-                &format!("|{link},Feature=Application,"),
             )
             && op(text, "ProductPublish", "PackageKey="),
         "product publication, shortcut or local key path missing",
@@ -191,7 +215,9 @@ pub(super) fn check(text: &str, pair: &Pair, log: &str, code: i32) -> Result<&'s
                     && field(text, 'N', "UpgradeCode", &a.family)
                     && field(text, 'N', "UPGRADINGPRODUCTCODE", &b.product)
                     && field(text, 'N', "REMOVE", "ALL")
-                    && removed(text, a, exe, link)
+                    && (!alpha::profile(pair.name)
+                        || field(text, 'N', "ProductName", alpha::product_name(&a.version)?))
+                    && removed(text, a, &app)
                     && action(text, "RemoveExistingProducts", 1),
                 "upgrade does not confirm removal of enrolled baseline",
             )?;
@@ -206,6 +232,85 @@ pub(super) fn check(text: &str, pair: &Pair, log: &str, code: i32) -> Result<&'s
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn trial(kind: &'static str, from: &str, to: &str) -> Pair {
+        let version = |version: &str, tag: &str| crate::inputs::Package {
+            product: tag.to_owned(),
+            version: version.to_owned(),
+            family: "F".into(),
+            msi: Default::default(),
+            sha256: Default::default(),
+            exe_sha256: Default::default(),
+        };
+        Pair {
+            name: kind,
+            a: version(from, "A"),
+            b: version(to, "B"),
+        }
+    }
+
+    #[test]
+    fn alpha_upgrade_needs_both_executables_and_both_machine_links() -> Result<()> {
+        for pair in [
+            trial(alpha::INSTALL, "0.1.0", "0.1.1"),
+            trial(alpha::UPGRADE, "0.0.65535", "0.1.0"),
+        ] {
+            let from = &pair.a.version;
+            let to = &pair.b.version;
+            let name_a = alpha::product_name(from)?;
+            let name_b = alpha::product_name(to)?;
+            let text = format!(
+                r"Property(S): ProductCode = B
+Property(S): ProductVersion = {to}
+Property(S): ProductName = {name_b}
+Property(S): UpgradeCode = F
+Property(S): BM_OLDER = A
+Property(N): ProductCode = A
+Property(N): ProductVersion = {from}
+Property(N): ProductName = {name_a}
+Property(N): UpgradeCode = F
+Property(N): UPGRADINGPRODUCTCODE = B
+Property(N): REMOVE = ALL
+MSI (s) (12:34): Executing op: ProductInfo(ProductKey=A,)
+MSI (s) (12:34): Executing op: FileRemove(FileName=bloatmark.exe,)
+MSI (s) (12:34): Executing op: FileRemove(FileName=bloatmark-studio.exe,)
+MSI (s) (12:34): Executing op: ShortcutRemove(Name=S~00001|Bloatmark)
+MSI (s) (12:34): Executing op: ShortcutRemove(Name=S~00000|Bloatmark Studio)
+MSI (s) (12:34): Executing op: ProductUnregister(UpgradeCode=F)
+Action ended 09:00:00: RemoveExistingProducts. Return value 1.
+MSI (s) (12:34): Executing op: ProductInfo(ProductKey=B,)
+MSI (s) (12:34): Executing op: ComponentRegister(KeyPath=C:\Program Files\Bloatmark\bloatmark.exe,State=3,)
+MSI (s) (12:34): Executing op: ComponentRegister(KeyPath=C:\Program Files\Bloatmark\bloatmark-studio.exe,State=3,)
+MSI (s) (12:34): Executing op: FileCopy(DestName=bloatmark.exe,)
+MSI (s) (12:34): Executing op: FileCopy(DestName=bloatmark-studio.exe,)
+MSI (s) (12:34): Executing op: ShortcutCreate(Name=S~00001|Bloatmark,Feature=Application,)
+MSI (s) (12:34): Executing op: ShortcutCreate(Name=S~00000|Bloatmark Studio,Feature=Application,)
+MSI (s) (12:34): Executing op: ProductRegister(UpgradeCode=F,VersionString={to},)
+MSI (s) (12:34): Executing op: ProductPublish(PackageKey=K)
+Action ended 09:00:00: InstallFinalize. Return value 1.
+MSI (c) (00:30): MainEngineThread is returning 0"
+            );
+            check(&text, &pair, "upgrade.log", 0)?;
+            for token in [
+                "Bloatmark Alpha 1",
+                "FileName=bloatmark-studio.exe,",
+                "DestName=bloatmark-studio.exe,",
+                "DestName=bloatmark.exe,",
+                "|Bloatmark Studio)",
+                "|Bloatmark Studio,Feature=Application,",
+                "|Bloatmark,Feature=Application,",
+                r"Program Files\Bloatmark\bloatmark-studio.exe",
+                "UPGRADINGPRODUCTCODE = B",
+            ] {
+                assert!(
+                    check(&text.replace(token, "changed"), &pair, "upgrade.log", 0).is_err(),
+                    "{token}"
+                );
+            }
+            assert!(check(&text, &trial("bloatmark", from, to), "upgrade.log", 0).is_err());
+        }
+        Ok(())
+    }
+
     #[test]
     fn upgrade_properties_are_scoped_and_unambiguous() {
         let log = "Property(N): ProductCode = A\r\nProperty(S): ProductCode = B\r\n";

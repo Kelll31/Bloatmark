@@ -83,6 +83,32 @@ $progress=Invoke-Command -VMId $id -Credential $auth -ErrorAction Stop -ScriptBl
 // disk. Its timeout belongs to this VM alone, separate from the test deadline.
 const SHUTDOWN_LIMIT: Duration = Duration::from_secs(25 * 60);
 
+// A cold Windows setup shares one HDD with the other fresh guest. Give
+// first sign-in 30 minutes, then the runner's 32-minute session allowance
+// plus a short interval for first-logon transport and polling.
+fn run_limit(kind: &str) -> Duration {
+    Duration::from_secs(if crate::alpha::profile(kind) {
+        65 * 60
+    } else {
+        45 * 60
+    })
+}
+
+fn terminal(kind: &str, status: &str, elapsed: Duration, inactive: &mut Option<Duration>) -> bool {
+    if matches!(status, "complete" | "bootstrap failed") || elapsed >= run_limit(kind) {
+        return true;
+    }
+    if matches!(status, "off" | "stopping") {
+        // Setup may briefly reboot before the verifier has even started.
+        // Never issue a stop on the first observation of a transient state.
+        return !crate::alpha::profile(kind)
+            || elapsed.saturating_sub(*inactive.get_or_insert(elapsed))
+                >= Duration::from_secs(120);
+    }
+    *inactive = None;
+    false
+}
+
 fn shutdown_script(identity: &str) -> String {
     format!(
         r#"{identity}
@@ -159,6 +185,7 @@ pub(crate) struct Guest {
     pub(crate) evidence: PathBuf,
     started: Option<Instant>,
     previous: String,
+    inactive_since: Option<Duration>,
     next_probe: Duration,
     shutdown: Shutdown,
     pub(crate) finished: bool,
@@ -201,6 +228,7 @@ impl Guest {
             evidence,
             started: None,
             previous: String::new(),
+            inactive_since: None,
             next_probe: Duration::from_secs(90),
             shutdown: Shutdown::Idle,
             finished: false,
@@ -328,7 +356,10 @@ else {'waiting for heartbeat'}
         let status = if state != "ready" {
             state
         } else if elapsed < self.next_probe {
-            if self.previous.is_empty() || self.previous == "waiting for heartbeat" {
+            if matches!(
+                self.previous.as_str(),
+                "" | "waiting for heartbeat" | "off" | "stopping"
+            ) {
                 "starting".to_owned()
             } else {
                 self.previous.clone()
@@ -347,7 +378,7 @@ else {'waiting for heartbeat'}
             self.next_probe = elapsed + Duration::from_secs(delay);
             reply
         };
-        let expire = elapsed.as_secs() >= 2700;
+        let expire = elapsed >= run_limit(self.sample);
         if self.previous != status || expire {
             a.note(&format!(
                 "{} after {} s: {status}",
@@ -356,12 +387,11 @@ else {'waiting for heartbeat'}
             ))?;
             self.previous = status.clone();
         }
-        if !matches!(
-            status.as_str(),
-            "complete" | "off" | "stopping" | "bootstrap failed"
-        ) && !expire
-        {
+        if !terminal(self.sample, &status, elapsed, &mut self.inactive_since) {
             return Ok(());
+        }
+        if expire && status != "complete" {
+            a.note(&format!("{} verification time limit reached", self.sample))?;
         }
         a.note(&format!(
             "{} awaiting normal shutdown (25 minute limit)",
@@ -412,6 +442,39 @@ impl Drop for Guest {
 mod tests {
     use super::{CHECK, SHUTDOWN_LIMIT, Shutdown, shutdown_script};
     use std::{sync::mpsc, time::Duration};
+
+    #[test]
+    fn cold_alpha_guests_get_a_full_session_after_oobe() {
+        for kind in [crate::alpha::INSTALL, crate::alpha::UPGRADE] {
+            let mut inactive = None;
+            let mut done = |time, status| {
+                super::terminal(kind, status, Duration::from_secs(time), &mut inactive)
+            };
+            for (time, state) in [
+                (138, "guest transport pending"),
+                (380, "stopping"),
+                (408, "off"),
+                (430, "waiting for heartbeat"),
+                (650, "guest account pending"),
+                (900, "preparing"),
+                (1760, "starting"),
+                (1810, "install"),
+                (2701, "upgrade"),
+                (3720, "report"),
+            ] {
+                assert!(!done(time, state), "{time}: {state}");
+            }
+            assert!(done(3750, "complete"));
+            assert!(done(3900, "waiting for heartbeat"));
+            assert!(done(100, "bootstrap failed"));
+        }
+        assert!(super::terminal(
+            "cedar",
+            "preparing",
+            Duration::from_secs(2700),
+            &mut None
+        ));
+    }
 
     #[test]
     fn slow_shutdown_does_not_block_another_guest() {

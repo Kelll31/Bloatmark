@@ -7,10 +7,7 @@ mod pe;
 mod schema;
 mod version;
 
-use crate::{
-    Error, Result, portable,
-    project::{PUBLISHER, Project},
-};
+use crate::{Error, Result, portable, project::Project};
 use msi::{CodePage, LanguageId, Package, PackageType, Select, Value};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -30,9 +27,18 @@ fn mismatch(reason: &str) -> Error {
 pub(crate) fn assemble(project: &Project) -> Result<Vec<u8>> {
     let versions = version::columns(project, None)?;
     let mut cabinet = cab::CabinetBuilder::new();
-    let folder = cabinet.add_folder(cab::CompressionType::MsZip);
-    for f in &project.files {
-        folder.add_file(&f.id);
+    // cab::read_file decompresses from the beginning of a folder. An
+    // independent block chain per release file keeps read-back linear.
+    let group = if project.release.is_some() {
+        1
+    } else {
+        project.files.len().max(1)
+    };
+    for members in project.files.chunks(group) {
+        let folder = cabinet.add_folder(cab::CompressionType::MsZip);
+        for f in members {
+            folder.add_file(&f.id);
+        }
     }
     let mut writer = cabinet.build(Cursor::new(Vec::new()))?;
     for f in &project.files {
@@ -53,7 +59,7 @@ pub(crate) fn assemble(project: &Project) -> Result<Vec<u8>> {
     summary.set_arch("x64");
     summary.set_languages(&[LanguageId::from_id(1033)]);
     summary.set_subject(project.display_name().to_owned());
-    summary.set_author(PUBLISHER);
+    summary.set_author(project.manufacturer());
     summary.set_creating_application(concat!("Bloatmark ", env!("CARGO_PKG_VERSION")));
     summary.set_uuid(Uuid::new_v4()); // one package code for this physical MSI
     summary.set_page_count(500);
@@ -257,6 +263,10 @@ fn preflight_fixture(
         return Err(mismatch("oversized verification executable"));
     }
     let expected = fixture(version, approved, payload)?;
+    preflight_tables(actual, sha256, &expected)
+}
+
+fn preflight_tables(mut actual: Db, sha256: String, expected: &Project) -> Result<Inspection> {
     let mut streams = vec!["payload.cab"];
     if expected.product_icon().is_some() {
         streams.insert(0, "Icon.Bloatmark.ico");
@@ -267,8 +277,8 @@ fn preflight_fixture(
         return Err(mismatch("unexpected verification streams"));
     }
     let mut reference = Package::create(PackageType::Installer, Cursor::new(Vec::new()))?;
-    let versions = version::columns(&expected, Some(&sha256))?;
-    schema::write(&mut reference, &expected, &versions)?;
+    let versions = version::columns(expected, Some(&sha256))?;
+    schema::write(&mut reference, expected, &versions)?;
     let table_names = |db: &Db| {
         db.tables()
             .map(|t| t.name().to_owned())
@@ -289,12 +299,33 @@ fn preflight_fixture(
         Ok(rows)
     };
     for table in tables {
+        if expected.release.is_some() {
+            let columns = |db: &Db| {
+                db.get_table(&table)
+                    .unwrap()
+                    .columns()
+                    .iter()
+                    .map(|column| {
+                        (
+                            column.name().to_owned(),
+                            column.coltype(),
+                            column.is_primary_key(),
+                            column.is_nullable(),
+                            column.is_localizable(),
+                        )
+                    })
+                    .collect::<Vec<_>>()
+            };
+            if columns(&reference) != columns(&actual) {
+                return Err(mismatch(&format!("release column mismatch in {table}")));
+            }
+        }
         if contents(&mut reference, &table)? != contents(&mut actual, &table)? {
             return Err(mismatch(&format!("fixture policy mismatch in {table}")));
         }
     }
     verify_native_compression(&mut actual, &versions)?;
-    verify_database(actual, sha256, &expected, &versions)
+    verify_database(actual, sha256, expected, &versions)
 }
 
 /// Check the exact native Cedar database and embedded fixture digest on the
@@ -462,14 +493,15 @@ fn verify_layout(db: &mut Db, p: &Project, versions: &version::Columns) -> Resul
             &["Component_", "Directory_", "Target", "Name"],
         )?;
         let shortcuts: Vec<_> = db.select_rows(Select::table("Shortcut"))?.collect();
-        if shortcuts.len() != 1
-            || shortcuts[0]["Target"].as_str() != Some("Application")
-            || shortcuts[0]["Directory_"].as_str() != Some("ProgramMenuFolder")
-            || long_name(&shortcuts[0]["Name"]) != p.display_name()
-            || !p
-                .files
-                .iter()
-                .any(|f| f.shortcut && shortcuts[0]["Component_"].as_str() == Some(&f.component))
+        if shortcuts.len() != p.files.iter().filter(|f| f.shortcut).count()
+            || !p.files.iter().filter(|f| f.shortcut).all(|file| {
+                shortcuts.iter().any(|row| {
+                    row["Target"].as_str() == Some("Application")
+                        && row["Directory_"].as_str() == Some("ProgramMenuFolder")
+                        && long_name(&row["Name"]) == p.menu_item(file).1
+                        && row["Component_"].as_str() == Some(&file.component)
+                })
+            })
         {
             return Err(mismatch("shortcut differs from approved content"));
         }
@@ -619,6 +651,18 @@ fn verify_native_compression(db: &mut Db, columns: &version::Columns) -> Result<
 pub(crate) fn verify_bytes(bytes: Vec<u8>, p: &Project) -> Result<Inspection> {
     let sha256 = portable::digest(&bytes);
     let mut db = Package::open(Cursor::new(bytes))?;
+    if p.release.is_some() {
+        let summary = db.summary_info();
+        if summary.page_count() != Some(500)
+            || summary.languages() != [LanguageId::from_id(1033)]
+            || summary.subject() != Some(p.display_name())
+            || summary.author() != Some(p.manufacturer())
+            || db.database_codepage() != CodePage::Windows1252
+        {
+            return Err(mismatch("unexpected release summary"));
+        }
+        return preflight_tables(db, sha256, p);
+    }
     let versions = version::columns(p, Some(&sha256))?;
     verify_native_compression(&mut db, &versions)?;
     verify_database(db, sha256, p, &versions)
@@ -643,14 +687,17 @@ fn verify_database(
     if result.product_name != p.display_name()
         || result.version != p.version
         || result.arch != "x64"
-        || result.manufacturer != PUBLISHER
+        || result.manufacturer != p.manufacturer()
         || result.product_code != format!("{{{}}}", p.product)
         || result.upgrade_code != format!("{{{}}}", p.upgrade)
         || result.package_code.is_empty()
         || result.package_code == result.product_code
         || result.custom_actions != 0
         || result.file_count != p.files.len()
-        || result.component_count != p.files.len() + usize::from(p.registry_guid.is_some())
+        || result.component_count
+            != p.files.len()
+                + usize::from(p.registry_guid.is_some())
+                + usize::from(p.release.is_some())
     {
         return Err(mismatch(
             "product, architecture, component count or action policy differs",

@@ -10,11 +10,15 @@ mod model;
 mod native;
 mod portable;
 mod project;
+pub mod release;
 mod verify;
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]
-pub use guest::{run_bloatmark_verification_stage, run_verification_stage};
+pub use guest::{
+    run_alpha_install_stage, run_alpha_upgrade_stage, run_bloatmark_verification_stage,
+    run_verification_stage,
+};
 
 pub use artifact::{Build, Export, Native, PackageBackend, Wix, build, export_wix};
 pub use capture::capture;

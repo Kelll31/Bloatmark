@@ -10,7 +10,7 @@
 | M3 · Index | Public projection, digest verification, static catalog, local search and comparison, 1000-version fixture | Real submissions and independent pilot measurements |
 | M4 · Studio | Review decisions, inspection, snapshots, history, immutable export, 100,000-item exercise | Operator trial on a separately captured application |
 | M5 · MSI | WiX source, Rust MSI and cabinet writer, Windows database read-back, Windows SDK ICE checks and 24 passed lifecycle checks on two Windows 11 guests | WiX compiler and independent validation of future release artifacts |
-| M6 · Distribution | Portable and source archives with MIT, Windows dependency notices, three languages, contribution guides, screened submissions, English awards and CI definitions | Broader Windows testing, Authenticode signing and independent review of future public measurements |
+| M6 · Distribution | [Bloatmark Alpha 1 MSI](ALPHA1-MSI.md), portable and source archives with MIT, Windows dependency notices, three languages, contribution guides, screened submissions, English awards and CI definitions | Broader Windows testing, Authenticode signing and independent review of future public measurements |
 | M7 · Additional formats | MSIX payload checks via Windows SDK, restricted property MST, Intune material export | Signing, isolated deployment, vendor pilots and an authorized tenant |
 
 ## Desktop
