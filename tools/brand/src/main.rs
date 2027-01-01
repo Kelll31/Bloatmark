@@ -19,7 +19,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             &mut pixels.as_mut(),
         );
         let png = pixels.encode_png()?;
-        if [44, 50, 128, 150, 512].contains(&size) {
+        if size == 512 {
+            // Rustyard looks for the app name or "icon" in the PNG filename.
+            fs::write(dir.join("bloatmark-icon-512.png"), &png)?;
+        } else if [44, 50, 128, 150].contains(&size) {
             fs::write(dir.join(format!("fugu-{size}.png")), &png)?;
         }
         if icon_sizes.contains(&size) {

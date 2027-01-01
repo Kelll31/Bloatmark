@@ -25,9 +25,10 @@
   <a href="https://github.com/Kelll31/Bloatmark/releases/download/v0.1.0-alpha.2/SHA256SUMS"><img src="docs/readme/sha256.svg" alt="Download SHA-256 checksums"></a>
   <a href="docs/STATUS.md"><img src="docs/readme/status-en.svg" alt="Project status"></a>
   <a href="LICENSE"><img src="docs/readme/license.svg" alt="MIT license"></a>
+  <br><a href="https://rustyard.store/apps/bloatmark/"><img src="https://rustyard.store/badge.svg" width="139" height="24" alt="Listed on Rustyard"></a>
+  <a href="https://github.com/Kelll31/Bloatmark/graphs/contributors"><img src="docs/readme/team.svg" alt="Bloatmark Team · View contributors"></a>
   <a href="https://github.com/Kelll31/Bloatmark/releases"><img src="https://raw.githubusercontent.com/Kelll31/Bloatmark/readme-stats/downloads-en.svg" alt="Windows x64 ZIP downloads across all releases"></a>
   <a href="https://github.com/Kelll31/Bloatmark/stargazers"><img src="https://raw.githubusercontent.com/Kelll31/Bloatmark/readme-stats/stars-en.svg" alt="GitHub stars"></a>
-  <a href="https://github.com/Kelll31/Bloatmark/graphs/contributors"><img src="docs/readme/team.svg" alt="Bloatmark Team · View contributors"></a>
 </p>
 
 <p align="center">

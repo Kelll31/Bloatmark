@@ -220,7 +220,7 @@ const GUIDE_SAMPLES: &[(&str, &str)] = &[
 
 fn guide(src: &Path, dst: &Path, in_docs: bool) -> Result {
     let mut text = fs::read_to_string(src)?;
-    // The live counters each occupy one line in the repository headers.
+    // Each remote badge occupies its own line in the repository headers.
     if !in_docs
         && matches!(
             src.file_name().and_then(|name| name.to_str()),
@@ -229,9 +229,10 @@ fn guide(src: &Path, dst: &Path, in_docs: bool) -> Result {
     {
         const STATS: &str =
             r#"src="https://raw.githubusercontent.com/Kelll31/Bloatmark/readme-stats/"#;
+        const RUSTYARD: &str = r#"src="https://rustyard.store/badge.svg""#;
         text = text
             .split_inclusive('\n')
-            .filter(|line| !line.contains(STATS))
+            .filter(|line| !line.contains(STATS) && !line.contains(RUSTYARD))
             .collect();
     }
     let (from, to) = if in_docs {
@@ -798,16 +799,17 @@ mod tests {
         assert!(link(&base, &page, "https://invalid.invalid/").is_err());
     }
     #[test]
-    fn portable_readmes_keep_local_media_and_skip_only_live_counters() {
+    fn portable_readmes_keep_local_media_and_skip_remote_badges() {
         let temp = tempfile::tempdir().unwrap();
         let dst = temp.path().join("portable.md");
         let before = "<img src=\"docs/readme/team.svg\">\n";
         let after = "<img src=\"docs/images/compare-en.gif\">\n[GitHub](https://github.com/)\n";
-        let counters = concat!(
+        let badges = concat!(
             "<img src=\"https://raw.githubusercontent.com/Kelll31/Bloatmark/readme-stats/downloads-en.svg\">\n",
             "<img src=\"https://raw.githubusercontent.com/Kelll31/Bloatmark/readme-stats/stars-en.svg\">\n",
+            "<br><a href=\"https://rustyard.store/apps/bloatmark/\"><img src=\"https://rustyard.store/badge.svg\" width=\"139\" height=\"24\" alt=\"Listed on Rustyard\"></a>\n",
         );
-        let input = format!("{before}{counters}{after}");
+        let input = format!("{before}{badges}{after}");
         for name in ["README.md", "README.ru.md", "README.es.md"] {
             let src = temp.path().join(name);
             fs::write(&src, &input).unwrap();
