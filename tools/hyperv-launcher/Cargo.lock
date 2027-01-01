@@ -327,7 +327,7 @@ checksum = "3b5a669bcc736fea33ebf6dd91582933f8a3a409fec6b08e0a36d401736a86a6"
 
 [[package]]
 name = "bloatmark-community"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 dependencies = [
  "bloatmark-i18n",
  "clap",
@@ -339,7 +339,7 @@ dependencies = [
 
 [[package]]
 name = "bloatmark-core"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 dependencies = [
  "bloatmark-i18n",
  "serde",
@@ -352,14 +352,14 @@ dependencies = [
 
 [[package]]
 name = "bloatmark-i18n"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 dependencies = [
  "toml",
 ]
 
 [[package]]
 name = "bloatmark-lab"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 dependencies = [
  "clap",
  "serde",
@@ -393,10 +393,12 @@ dependencies = [
 
 [[package]]
 name = "bloatmark-packaging"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 dependencies = [
+ "bloatmark-core",
  "bloatmark-lab",
  "cab",
+ "cfb",
  "msi",
  "png 0.18.1",
  "serde",
@@ -411,11 +413,21 @@ dependencies = [
 
 [[package]]
 name = "bloatmark-puff"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
+
+[[package]]
+name = "bloatmark-report"
+version = "0.1.0-alpha.2"
+dependencies = [
+ "bloatmark-i18n",
+ "bloatmark-packaging",
+ "serde_json",
+ "time",
+]
 
 [[package]]
 name = "bloatmark-studio"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 dependencies = [
  "bloatmark-community",
  "bloatmark-core",
@@ -423,6 +435,7 @@ dependencies = [
  "bloatmark-lab",
  "bloatmark-packaging",
  "bloatmark-puff",
+ "bloatmark-report",
  "iced",
  "iced_runtime",
  "iced_tiny_skia",

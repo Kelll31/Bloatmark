@@ -13,6 +13,7 @@ gpu = ["gui", "bloatmark-studio/gpu"]
 
 [dependencies]
 bloatmark-i18n.workspace = true
+bloatmark-report.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

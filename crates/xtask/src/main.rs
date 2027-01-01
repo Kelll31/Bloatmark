@@ -1,4 +1,5 @@
 //! All developer commands are local and never publish or install artifacts.
+mod dev;
 mod kit;
 mod portable;
 mod screenshots;
@@ -18,6 +19,8 @@ enum Action {
     Kit { path: PathBuf },
     /// Render the same native Iced tree as the application, using tiny-skia.
     GuiPreview(screenshots::Request),
+    /// Play a script of clicks and typing on the real pages and save pictures.
+    Dev(dev::Request),
     /// Build and re-read a local Windows ZIP without a guest or an installer.
     Bundle {
         #[arg(long)]
@@ -60,6 +63,7 @@ fn main() -> Result {
     match Cli::parse().command {
         Action::Kit { path } => kit::check(&path),
         Action::GuiPreview(args) => screenshots::generate(args),
+        Action::Dev(args) => dev::run(&args),
         Action::Bundle { bin_dir, out } => portable::build(&bin_dir, &out),
         Action::Verify { directory } => portable::verify(&directory),
         Action::Source { out } => portable::source(&out),

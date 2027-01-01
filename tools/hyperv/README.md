@@ -1,10 +1,10 @@
 # Bloatmark Hyper-V verification host
 
-This private Windows x64 tool drives the [MSI checks](../../docs/PACKAGING.md) through a pair of disposable Hyper-V VMs. It runs separately from the reader and the [interactive guest session](../hyperv-session/README.md). Nothing in the portable distribution elevates Windows or installs this controller.
+This Windows x64 tool drives the [MSI checks](../../docs/PACKAGING.md) in disposable Hyper-V guests. It runs separately from the reader and the [interactive guest session](../hyperv-session/README.md). Nothing in the portable distribution elevates Windows or installs this controller.
 
 ## Scope
 
-* Each run owns a new UUID, a private directory on a local NTFS volume and two uniquely named Gen2 guests. The default volume is the checkout drive. To use a different local drive, set `BLOATMARK_LAB_DISK` to its uppercase drive letter without punctuation **when building** the controller. The executable and input manifest bind the choice. Review the printed `destination` before launching. Use a short local checkout path and allow at least 65 GiB of free space. More is needed to retain multiple runs.
+* Each run owns a new UUID, a private directory on a local NTFS volume and two uniquely named Gen2 guests. [Any MSI](#any-msi) uses just one guest when no previous package is supplied. The default volume is the checkout drive. To use a different local drive, set `BLOATMARK_LAB_DISK` to its uppercase drive letter without punctuation **when building** the controller. The executable and input manifest bind the choice. Review the printed `destination` before launching. Use a short local checkout path and allow at least 65 GiB of free space. More is needed to retain multiple runs.
 * Each VM uses four CPUs, a fixed 8192 MiB of RAM, vTPM, Secure Boot, a 1920 × 1080 basic console and no virtual network adapter. No host folder or personal credential is supplied to the guest. The verification profile is [win11-verify-v1](../../labs/verify.toml). The current image is Enterprise Evaluation, a different edition from the Pro measurement reference. This operation does not enroll any VM in the measurement pool.
 * Only Windows' built-in administration cmdlets, DISM, BCDBoot and ACL utilities are used for provisioning. The Rust host checks identity and the state of the disk before initialization and formatting. The EFI partition for BCDBoot must belong to that same fresh virtual disk. Existing disks and unrelated VMs are outside the tool's scope.
 * No activation key is needed for the [Microsoft evaluation image](https://www.microsoft.com/en-us/evalcenter/download-windows-11-enterprise). Use the official English (US) 26H2 media and review Microsoft's terms before deployment. Both the ISO size and the [published SHA-256](https://support.microsoft.com/en-us/servicing/os/windows/docs/2026/09/verify-the-authenticity-of-a-windows-11-enterprise-evaluation-iso-file) are pinned. A different image needs a new review. The controller does not download the OS.
@@ -76,9 +76,123 @@ The controller first reopens the prior evidence read-only using its original pac
 
 If Cedar exits before displaying Save, the verifier records elapsed time, decimal and hexadecimal exit status and whether preferences were created. Rebuilt Cedar fixtures use codes 10–14 for guest identity, LocalAppData, profile validation, directory creation and preferences, respectively. Codes 15–21 identify allocation, module handle, window class, window, label, Save button or the message loop. A write failure during Save can emit diagnostic 22 without closing the window.
 
+## Release suite
+
+The release suite checks the MSI of the **current workspace version** in two fresh guests. Both use the same package bytes. The commands mirror the Alpha 1 suite (`alpha-packages`, `alpha-plan`, `alpha-run`, `alpha-audit-msi`), which stays unchanged so that its published evidence can still be audited.
+
+| Guest | Baseline | Candidate |
+| --- | --- | --- |
+| `release-upgrade` | Published Alpha 1 | Current release |
+| `release-next` | Current release, with clean install, repair and launch | Private lab build of the next prerelease |
+
+| Input | Location |
+| --- | --- |
+| Published Alpha 1 MSI, SHA-256 compiled into the controller | `out/alpha1-msi/public/Bloatmark-0.1.0-alpha.1-windows-x64.msi` |
+| Current release | `out/release-msi/current/build/{package.msi,build.json}` |
+| Next prerelease | `out/release-msi/next/build/{package.msi,build.json}` |
+
+Rebuild the guest verifier, the session runner and the controller from the same workspace version before `release-plan`. The plan pins the digests of both helpers, but it cannot tell whether an old helper supports this suite. Build the controller with `BLOATMARK_LAB_DISK=G`. Any other drive is refused. The suite has no hardware-only step and no repeat, so every run needs an unused UUID.
+
+```console
+target\hyperv-controller\release\bloatmark-hyperv.exe release-packages
+target\hyperv-controller\release\bloatmark-hyperv.exe release-plan
+target\hyperv-controller\release\bloatmark-hyperv.exe release-run --windows-evaluation-accepted <pin> <owner>
+target\hyperv-controller\release\bloatmark-hyperv.exe release-audit-msi <pin> <owner>
+```
+
+`release-run` normally applies Windows to a new disk. If `bcdboot` fails there with `Failed to create a new system store. Status = [c0000035]`, no guest has started and the MSI has not been tested. The status means a name collision. Other projects report the same status when the new boot store collides with the loaded store of the host. Start again with an unused UUID and the base of an earlier passed run on the same drive:
+
+```console
+target\hyperv-controller\release\bloatmark-hyperv.exe release-run --windows-evaluation-accepted <pin> <new-owner> --base <passed-owner> <base-sha256>
+```
+
+Take the digest from `base.sha256` of the passed run. The controller requires a passed result, an unchanged base and the same Windows image. It copies the parent disk, checks the SHA-256 of the copy and records the source in `base-origin.json`. The earlier run is only read, and its parent disk has never booted.
+
+A release is identified by the SHA-256 of its `SHA256SUMS` file, which lists every other file. The plan prints it as `sums_sha256` for each package. Only the Alpha 1 value is compiled in. The other two come from the local `build.json` files, so **compare them with the reviewed release directories before using the pin**. The pin binds these digests, and each guest receives them in `job.json`.
+
+The [Alpha 2 development runs](ALPHA2-RESULTS.md) illustrate how to read the evidence. A long `waiting for guest` in `events.log` does not mean that the guest has stopped. The guest can finish its checks after the controller has lost contact with it. Let the controller reach its limit. It then reads the reports from the powered-off disk. Each new cause of a failed query is logged once as `progress query failed`.
+
+Each guest has 65 minutes from start, as in the Alpha 1 suite, because a cold Windows setup shares the disk with the other guest. The audit takes the expected product names and versions from the packaging library. Run it with a controller built from the same workspace version. After a version bump the packages and names of an older run no longer match. A rebuilt MSI of the same version also has other digests. Finish the audit of a run before replacing its packages. Move the old `current` and `next` directories aside whole, because a repeated audit needs them back in place.
+
+## Folder suite
+
+The folder suite checks MSIs that Bloatmark made from **ordinary folders**. Each guest has its own application and upgrade family.
+
+| Guest | Application | Database code page |
+| --- | --- | --- |
+| `folder-cyrillic` | Russian product, file, folder and shortcut names | 1251 |
+| `folder-mixed` | Russian, Japanese, Greek and Spanish names in one package | UTF-8 |
+
+The program in both folders is the real `bloatmark.exe`. The Russian and mixed names, the short text documents and the product data were chosen for this test. Version 1.1.0 removes one document and adds another. The verifier compares every installed file, both Start menu links with their arguments, and the name, publisher and links that Windows registers. It reads this description from its own code, not from the package.
+
+Build the four packages from two different versions of the program. The second one must be the later version. The output directory must not exist.
+
+```console
+cargo run --locked -p bloatmark-packaging --example folder_msi -- <bloatmark.exe> <later-bloatmark.exe> out/folder-msi
+target\hyperv-controller\release\bloatmark-hyperv.exe folder-packages
+target\hyperv-controller\release\bloatmark-hyperv.exe folder-plan
+target\hyperv-controller\release\bloatmark-hyperv.exe folder-run --windows-evaluation-accepted <pin> <owner> [--base <passed-owner> <base-sha256>]
+target\hyperv-controller\release\bloatmark-hyperv.exe folder-audit-msi <pin> <owner>
+```
+
+The rules for rebuilding the three tools, the `G` drive, a fresh UUID, `--base` and the 65-minute limit are the same as in the release suite. The program digests come from the local build folders, so compare them with the reviewed programs before using the pin.
+
+**The last run passed.** On 31 December 2026 both guests of run `d2749c99` completed all 12 checks, and the audit exited with code 0. Each guest is one trial on one Windows 11 build.
+
+| Guest | First package, SHA-256 | Later package, SHA-256 |
+| --- | --- | --- |
+| `folder-cyrillic` | `8e95b0832ccb0a93fbeae114e9962e41da7b9fab03a1e032f49a9ef43fb794bd` | `42aac360d7f03700d2267c33cd314c65aacea787fe5d048210c116e2c638cead` |
+| `folder-mixed` | `556d15c2a5c34a5eacff83a79f31fc59f6b4621c52459cd88622ac42cd3a42dd` | `4b2aefbbe8b707c331a03c067b58f663d524e8bb5b31fed065294293c47412f1` |
+
+**The audit was corrected after this run.** It first refused the UTF-8 pair because the installer log shows `[~]`, a NUL character, after every non-ASCII text from the package. The number of NULs equals the difference between the UTF-8 and UTF-16 lengths of the text. The audit now requires exactly this number for a UTF-8 package and none for any other. The guest reports and logs were not changed.
+
+**The first run did not pass.** In run `a836c8a1`, earlier the same day, the packages had their summary information in UTF-8.
+
+* `folder-mixed`: Windows Installer refused the first package, SHA-256 `35e89e1a…`, with exit code 1620. The database tables of the passed package are byte-identical to it. Only the summary and the cabinet differ, and the cabinet holds the same files. The UTF-8 summary is therefore the cause we accept.
+* `folder-cyrillic`: the guest stopped answering during preparation and ignored two normal shutdown requests. Its power was cut later. BitLocker had locked its Windows volume, so its logs have not been read. The cause is not known. The package was not judged.
+
+## Any MSI
+
+This suite checks a package that Bloatmark did not build. It makes no assumption about its files. What to expect is read from the tables of the package itself.
+
+| Guest | Steps |
+| --- | --- |
+| `exam-clean` | Install, list of installed apps, files, start the programs, repair a deleted file, uninstall, leftovers |
+| `exam-upgrade` | Install the earlier version, open it, upgrade while it is open, list of installed apps, files, start, uninstall, leftovers. Only for a check with two versions |
+
+Prepare the check on the [MSI page](../../docs/STUDIO.md#check-an-msi-in-virtual-machines) or with `bloatmark package exam prepare`. Its folder must be in `out/exam`. Then build the guest program and the controller, print the plan and review it.
+
+```console
+cargo build --release --locked -p bloatmark-packaging --bin bloatmark-exam-guest
+set BLOATMARK_LAB_DISK=G
+cargo build --release --locked --manifest-path tools/hyperv/Cargo.toml --target-dir target/hyperv-controller
+target\hyperv-controller\release\bloatmark-hyperv.exe exam-plan <name>
+target\hyperv-controller\release\bloatmark-hyperv.exe exam-run --windows-evaluation-accepted <name> <pin> <owner> [--base <passed-owner> <base-sha256>]
+target\hyperv-controller\release\bloatmark-hyperv.exe exam-audit <name> <pin> <owner>
+```
+
+Only `exam-run` needs an elevated console. The pin covers the packages, the parameters, both programs and the Windows image.
+
+When Windows Installer asks for a restart, the guest restarts and goes on with the next step. An unexpected stop ends the check of that guest. The step that was cut off is reported as not done. If the upgrade leaves the earlier version installed, the uninstall step removes that one too and says so. Each guest has 150 minutes. After shutdown the controller mounts the disk read-only and looks again for the files that the guest reported as removed. Files that it cannot look for are counted in the result.
+
+A run is **finished** when every guest brought back its whole report. What the report says about the package is a separate matter. The result is saved as `out/exam/<name>/results/<owner>.json`, also when a guest did not finish. It then names the reason that the guest gave or the first error of the run. A guest with a complete report still counts as not finished when the controller could not stop it in order or when the Windows image changed during the run. Logs larger than 16 MiB stay on the disk of the guest and are named in `too-large.json`. A finished check cannot serve as `--base` for another run.
+
+### 7-Zip guest check
+
+On 1 January 2027, run `cd6ef79e` checked the two official x64 MSIs on Windows 11 Enterprise Evaluation build 26300.9457. Each guest restarted once between two baseline scans before installing anything. Both finished, the base image stayed unchanged and `exam-audit` reproduced the result digest `e88e76ca9456d2cc5c554e458afc9da9ec920e3a9d1f0734e92efa8882c255e5`. The overall result was **Needs attention**.
+
+| Guest | Passed | Needs attention |
+| --- | --- | --- |
+| Clean install of 26.07 | 6 of 7, including launch and repair of a deleted `7z.exe` with the original SHA-256 | Removal left profile settings and the scan had blind spots |
+| Upgrade from 26.06 to 26.07 | 7 of 9, including replacement of the earlier registration and launch of the installed version | The earlier File Manager process stayed open across the upgrade. The final scan had the same limitations as the clean install |
+
+All six Windows Installer operations returned 0. Both guests found all 106 files at the expected paths and sizes. After removal the controller checked those paths on each powered-off disk. None remained and none were skipped. Both final scans recorded `HKCU\Software\7-Zip` and 50 unreadable locations. The check did not establish the version of the process that stayed open.
+
+Both original reports also listed the empty `C:\Windows\assembly\temp\` directory as an addition. The change lists show .NET native image generation around the same time but do not identify the process that created the directory. Subsequent code treats just the `assembly\temp\` and `assembly\tmp\` directory entries as Windows activity. A regression test keeps files inside them visible for review. The recorded reports are unchanged. This check is separate from the [measurement pilot](../../docs/7ZIP.md).
+
 ## Evidence and limits
 
-Read `events.log` in the run directory. The host gives each VM 45 minutes from start. It requests a single graceful shutdown per guest and allows up to 25 minutes for that operation. The requests run independently. After shutdown the controller mounts only that guest's child disk read-only and retrieves an allow-list of files. The expected records are as follows.
+Read `events.log` in the run directory. The original matrix allows 45 minutes per guest, the Alpha 1, release and folder suites allow 65, and Any MSI allows 150. The host requests a single graceful shutdown per guest and allows up to 25 minutes for that operation. The requests run independently. After shutdown the controller mounts only that guest's child disk read-only and retrieves an allow-list of files. The following records describe the original matrix.
 
 | File or directory | Purpose |
 | --- | --- |

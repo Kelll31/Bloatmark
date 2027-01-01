@@ -3,12 +3,17 @@
 use super::{
     Dialog, Message, Page, Pick, Portable, Project, State, evidence::Evidence, model::ReusePreview,
 };
-use crate::ui::Ui;
-use bloatmark_packaging::{self as packaging, Plan, Verification};
-use iced::{Task, futures::channel::oneshot};
+use crate::{background, picker, ui::Ui};
+use bloatmark_packaging::{
+    self as packaging, Error, Import, Plan, Product, Rejected, Verification,
+};
+use iced::Task;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+
+const MAX_BUILDS: usize = 999;
+const MAX_ID: usize = 64;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Job {
@@ -22,6 +27,7 @@ pub(super) enum Job {
     Portable,
     Reuse,
     Store,
+    Icon,
 }
 
 impl Job {
@@ -36,12 +42,13 @@ impl Job {
             Self::Evidence => "studio_reading_snapshots",
             Self::Portable => "studio_hashing_files",
             Self::Store => "studio_local_object_store",
+            Self::Icon => "editor_icon",
         })
     }
 }
 
 enum Output {
-    Open(Box<Project>),
+    Open(Box<Project>, PathBuf),
     Export(PathBuf),
     Source(String),
     Msi(String, Verification),
@@ -49,6 +56,8 @@ enum Output {
     SaveReport,
     Evidence(Box<Evidence>),
     Portable(Box<Project>, PathBuf),
+    Rejected(Vec<Rejected>),
+    Icon(String),
     Reuse(Box<ReusePreview>),
     Store(PathBuf, Vec<Option<u64>>),
 }
@@ -66,6 +75,48 @@ impl std::fmt::Debug for Delivery {
     }
 }
 
+/// Every build gets a folder of its own, so a repeated build never stops at
+/// the previous result and never overwrites it.
+pub(super) fn free_folder(parent: &Path, plan: &Plan, kind: &str) -> Result<PathBuf, String> {
+    let stem = format!("{}-{}-{kind}", plan.app_id, plan.version);
+    for n in 1..=MAX_BUILDS {
+        let path = parent.join(match n {
+            1 => stem.clone(),
+            n => format!("{stem}-{n}"),
+        });
+        if !path.try_exists().map_err(|e| e.to_string())? {
+            return Ok(path);
+        }
+    }
+    Err(format!("{stem}-{MAX_BUILDS}"))
+}
+
+/// Suggested product id. It also names the folder in Program Files, so only
+/// the characters accepted by the packaging grammar are kept.
+pub(super) fn suggest_id(name: &str) -> String {
+    let id: String = name
+        .chars()
+        .map(|c| match c.to_ascii_lowercase() {
+            c if c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-') => c,
+            _ => '-',
+        })
+        .collect();
+    let id = id
+        .split('-')
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join("-");
+    id.trim_start_matches(|c: char| !c.is_ascii_lowercase())
+        .chars()
+        .take(MAX_ID)
+        .collect::<String>()
+        .trim_end_matches(['.', '-', '_'])
+        .to_owned()
+}
+
+/// Saving a plan never replaces a file, even after the system dialog agrees.
+const PLAN_EXISTS: &str = "plan_exists";
+
 impl State {
     fn start(
         &mut self,
@@ -80,28 +131,43 @@ impl State {
         self.dialog = None;
         Task::perform(
             async move {
-                let (send, recv) = oneshot::channel();
-                let run = std::thread::Builder::new()
-                    .name("studio-local-job".into())
-                    .spawn(move || {
-                        let _ = send.send(work());
-                    });
-                match run {
-                    Ok(_) => recv.await.unwrap_or_else(|_| Err(String::new())),
-                    Err(e) => Err(e.to_string()),
-                }
+                let result = background::run("studio-local-job", work).await;
+                result.and_then(|output| output)
             },
             |result| Message::Finished(Delivery(Arc::new(Mutex::new(Some(result))))),
         )
     }
 
     pub(super) fn open(&mut self, path: PathBuf) -> Task<Message> {
-        let store = self.store.clone();
+        let stores = self.stores.clone();
         self.start(Job::Open, move || {
             let mut project = Project::load(&path)?;
+            let store = stores.locate(&project.plan).to_owned();
             project.read_sizes(&store);
-            Ok(Output::Open(Box::new(project)))
+            Ok(Output::Open(Box::new(project), store))
         })
+    }
+
+    pub(super) fn choose_folder(&mut self, root: PathBuf) {
+        let name = |root: &Path| {
+            root.file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_default()
+        };
+        let form = &mut self.portable;
+        // Replace the suggestions of the last folder, never typed values.
+        let last = form.root.as_deref().map(name).unwrap_or_default();
+        if form.app_id.is_empty() || form.app_id == suggest_id(&last) {
+            form.app_id = suggest_id(&name(&root));
+        }
+        if form.name.is_empty() || form.name == last {
+            form.name = name(&root);
+        }
+        if form.version.is_empty() {
+            form.version = "1.0.0".into();
+        }
+        form.root = Some(root);
+        form.authorized = false;
     }
 
     pub(super) fn import_folder(&mut self) -> Task<Message> {
@@ -112,16 +178,31 @@ impl State {
         if !authorized || (self.dirty() && !self.portable.discard_previous) {
             return Task::none();
         }
-        let product = self.portable.app_id.trim().to_owned();
+        let app_id = self.portable.app_id.trim().to_owned();
+        let product = Product {
+            name: self.portable.name.trim().to_owned(),
+            publisher: self.portable.publisher.trim().to_owned(),
+            ..Default::default()
+        };
         let version = self.portable.version.trim().to_owned();
         let store = self
             .portable
             .store
             .clone()
-            .unwrap_or_else(|| self.store.clone());
+            .unwrap_or_else(|| self.stores.main().to_owned());
         self.start(Job::Portable, move || {
-            let plan = packaging::portable(&root, &store, &product, &version, authorized)
-                .map_err(|e| e.to_string())?;
+            let plan = match packaging::import(&Import {
+                root: &root,
+                store: &store,
+                app_id: &app_id,
+                version: &version,
+                product,
+                authorized,
+            }) {
+                Ok(plan) => plan,
+                Err(Error::Files(files)) => return Ok(Output::Rejected(files)),
+                Err(e) => return Err(e.to_string()),
+            };
             let mut project = Project::from_plan(plan, "portable.json".into());
             project.read_sizes(&store);
             project.dirty = true;
@@ -129,9 +210,21 @@ impl State {
         })
     }
 
+    pub(super) fn load_icon(&mut self, path: PathBuf) -> Task<Message> {
+        let store = self.store.clone();
+        self.start(Job::Icon, move || {
+            packaging::store_icon(&store, &path)
+                .map(Output::Icon)
+                .map_err(|e| e.to_string())
+        })
+    }
+
     pub(super) fn export_plan(&mut self, path: PathBuf) -> Task<Message> {
         let plan = self.project.plan.clone();
         self.start(Job::Export, move || {
+            if path.exists() {
+                return Err(PLAN_EXISTS.into());
+            }
             plan.save(&path).map_err(|e| e.to_string())?;
             Ok(Output::Export(path))
         })
@@ -149,7 +242,7 @@ impl State {
         self.output = None;
         if pick == Pick::Source {
             return self.start(Job::Source, move || {
-                let out = parent.join("bloatmark-wix");
+                let out = free_folder(&parent, &plan, "wix")?;
                 let export =
                     packaging::export_wix(&plan, &store, &out).map_err(|e| e.to_string())?;
                 Ok(Output::Source(format!(
@@ -163,7 +256,7 @@ impl State {
         }
         self.verification = None;
         self.start(Job::Msi, move || {
-            let out = parent.join("bloatmark-msi");
+            let out = free_folder(&parent, &plan, "msi")?;
             let result =
                 packaging::build(&plan, &store, &out, "native").map_err(|e| e.to_string())?;
             Ok(Output::Msi(
@@ -185,10 +278,10 @@ impl State {
             return Task::none();
         }
         let json = || rfd::FileDialog::new().add_filter("Bloatmark JSON", &["json"]);
-        let folder = || rfd::FileDialog::new().pick_folder();
+        let folder = || picker::folder(rfd::FileDialog::new());
         match pick {
             Pick::Plan => {
-                if let Some(path) = json().pick_file() {
+                if let Some(path) = picker::file(json()) {
                     return self.load(path);
                 }
             }
@@ -198,16 +291,15 @@ impl State {
                 } else {
                     "plan-reviewed.json"
                 };
-                if let Some(path) = json()
+                let dialog = json()
                     .set_title(ui.t("studio_export_dialog"))
-                    .set_file_name(name)
-                    .save_file()
-                {
+                    .set_file_name(name);
+                if let Some(path) = picker::save(dialog) {
                     return self.export_plan(path);
                 }
             }
             Pick::Reuse => {
-                if let Some(path) = json().pick_file() {
+                if let Some(path) = picker::file(json()) {
                     let plan = self.project.plan.clone();
                     let actor = self.actor.clone();
                     return self.start(Job::Reuse, move || {
@@ -218,7 +310,7 @@ impl State {
                 }
             }
             Pick::Evidence => {
-                if let Some(path) = json().pick_file() {
+                if let Some(path) = picker::file(json()) {
                     return self.start(Job::Evidence, move || {
                         Evidence::load(&path).map(|data| Output::Evidence(Box::new(data)))
                     });
@@ -243,8 +335,15 @@ impl State {
             }
             Pick::Folder => {
                 if let Some(path) = folder() {
-                    self.portable.root = Some(path);
-                    self.portable.authorized = false;
+                    self.choose_folder(path);
+                }
+            }
+            Pick::Icon => {
+                let icon = rfd::FileDialog::new().add_filter("ICO", &["ico"]);
+                if self.project.plan.product.is_some()
+                    && let Some(path) = picker::file(icon)
+                {
+                    return self.load_icon(path);
                 }
             }
             Pick::Source | Pick::Msi => {
@@ -252,10 +351,8 @@ impl State {
                     self.page = Page::Build;
                     return Task::none();
                 }
-                let Some(parent) = rfd::FileDialog::new()
-                    .set_title(ui.t("studio_select_output_parent"))
-                    .pick_folder()
-                else {
+                let dialog = rfd::FileDialog::new().set_title(ui.t("studio_select_output_parent"));
+                let Some(parent) = picker::folder(dialog) else {
                     return Task::none();
                 };
                 return self.generate(parent, pick);
@@ -272,7 +369,7 @@ impl State {
             }
             Pick::SaveReport => {
                 if let Some(report) = self.verification.clone()
-                    && let Some(path) = json().set_file_name("verification-copy.json").save_file()
+                    && let Some(path) = picker::save(json().set_file_name("verification-copy.json"))
                 {
                     return self.start(Job::SaveReport, move || {
                         save_report(&report, &path).map_err(|e| e.to_string())?;
@@ -293,14 +390,17 @@ impl State {
         };
         match result {
             Err(error) => {
-                let reason = if error.is_empty() {
-                    ui.t("studio_local_operation_interrupted")
-                } else {
-                    &error
+                let reason = match error.as_str() {
+                    "" => ui.t("studio_local_operation_interrupted"),
+                    PLAN_EXISTS => ui.t("studio_export_exists"),
+                    other => other,
                 };
                 self.error(format!("{} · {reason}", job.title(ui)));
             }
-            Ok(Output::Open(project)) => self.replace(*project, false),
+            Ok(Output::Open(project, store)) => {
+                self.replace(*project, false);
+                self.store = store;
+            }
             Ok(Output::Export(path)) => {
                 self.project.path = path;
                 self.project.dirty = false;
@@ -330,7 +430,17 @@ impl State {
                 self.store = store;
                 self.portable = Portable::default();
                 self.info(ui.t("studio_plan_created"));
+                let skipped = packaging::left_out(&self.project.plan);
+                if !skipped.is_empty() {
+                    self.windows.observe(super::List::Notes, 0., 0.);
+                    self.dialog = Some(Dialog::Skipped(skipped));
+                }
             }
+            Ok(Output::Rejected(files)) => {
+                self.windows.observe(super::List::Notes, 0., 0.);
+                self.dialog = Some(Dialog::Rejected(files));
+            }
+            Ok(Output::Icon(digest)) => self.set_icon(Some(digest)),
             Ok(Output::Reuse(preview)) => {
                 self.windows.observe(super::List::Reuse, 0., 0.);
                 self.dialog = Some(Dialog::Reuse(preview));

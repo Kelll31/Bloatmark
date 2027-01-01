@@ -16,6 +16,6 @@ browser_pilot_disk = "Espacio asignado a los 106 archivos instalados en Program 
 browser_pilot_comparison_title = "Cómo leer los resultados"
 browser_pilot_summary = "Cada métrica muestra la mediana de las mediciones válidas de las máquinas virtuales. La diferencia requiere tres mediciones válidas por versión. Los datos ausentes no cuentan como ceros."
 browser_pilot_limits_title = "Alcance"
-browser_pilot_limits = "Un equipo sin máquina de control. La comparación excluye la compresión, la actividad tras el cierre y los restos de la desinstalación."
+browser_pilot_limits = "Un equipo sin máquina de control. Durante las mediciones del inicio y del reposo, Windows cifraba el disco con BitLocker y configuraba el perfil nuevo en las seis máquinas virtuales. Se desconoce el efecto en los resultados. La comparación excluye la compresión, la actividad tras el cierre y los restos de la desinstalación."
 browser_pilot_chart = "Cada barra corresponde a una máquina virtual. No se incluyen series temporales."
 browser_commit_short = "Mem. comprometida"

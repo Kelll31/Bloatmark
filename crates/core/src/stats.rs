@@ -170,6 +170,27 @@ pub struct Comparison {
     pub(crate) display_only: bool,
 }
 
+impl ComparisonRow {
+    /// Relative size of a change, for ranking only. Overlapping ranges cannot
+    /// support a headline. CPU is reported in percentage points instead.
+    pub fn rank(&self) -> Option<f64> {
+        self.percent
+            .filter(|p| *p != 0. && !self.ranges_overlap && self.unit != Unit::BasisPoints)
+            .map(f64::abs)
+    }
+}
+
+impl Comparison {
+    /// The metric every reader highlights. The first one wins a tie.
+    pub fn leading_change(&self) -> Option<Metric> {
+        self.metrics
+            .iter()
+            .filter_map(|(&metric, row)| Some((metric, row.rank()?)))
+            .max_by(|a, b| a.1.total_cmp(&b.1).then_with(|| b.0.cmp(&a.0)))
+            .map(|(metric, _)| metric)
+    }
+}
+
 pub fn compare(a: &Series, b: &Series) -> Comparison {
     compare_checked(a, b, pilot::is_view(a), pilot::is_view(b))
 }

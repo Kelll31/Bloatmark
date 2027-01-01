@@ -2,9 +2,10 @@
 //! reviewed run that is still applying the base image. No VM is recreated.
 //! The original controller will refuse to attach disks after a storage move.
 //! It must finish writing and detach its parent before any byte is copied.
+use crate::trial::Inputs;
 use crate::{
     Audit, Result,
-    disks::Base,
+    disks::{Base, inspect_base},
     ensure, exercise, hardware,
     inputs::{self, Plan, regular},
     location,
@@ -119,19 +120,6 @@ fn original_digest(old: &Audit) -> Result<String> {
         .ok_or("malformed original digest")?;
     ensure(inputs::hex_digest(hash), "unexpected base checksum")?;
     Ok(hash.to_owned())
-}
-fn inspect_base(path: &Path) -> Result<()> {
-    regular(path)?;
-    cmd(&format!(
-        r#"
-$path={}
-$v=Get-VHD -Path $path
-if ($v.Path -ne $path -or $v.VhdType -ne 'Dynamic' -or $v.Attached -or $v.Size -ne 100GB -or
-    $v.ParentPath -or !(Test-VHD -Path $path)){{throw 'source needs to be a detached, valid standalone parent'}}
-"#,
-        q(path)?
-    ))?;
-    Ok(())
 }
 fn await_parent(old: &Audit, new: &Audit, plan: &Plan) -> Result<Base> {
     new.note("Waiting for DISM, verified UEFI setup and unmount on the original drive")?;

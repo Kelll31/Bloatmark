@@ -4,7 +4,7 @@ use super::{
         app_mark, band, compact, icon_action, meter, picker, row_style, scroll, styled, tag,
     },
     format,
-    model::{Changes, Collection, PILOT_METRICS, Record, Scale, Stage, highlight},
+    model::{Changes, Collection, PILOT_METRICS, Record, Scale, Stage},
 };
 use crate::{
     Route,
@@ -169,12 +169,7 @@ fn line(
     let result = k.and_then(|m| cmp.metrics.get(&m));
     if cmp.compatible {
         let (amount, percent): (View<'_>, View<'_>) = if let Some(metric) = k {
-            let color = match result.map(|r| &r.change) {
-                _ if data.is_pilot() && result.is_some_and(overlapping_change) => ui.p.text,
-                Some(Change::Increased | Change::Appeared) => ui.p.coral,
-                Some(Change::Decreased) => ui.p.sea,
-                _ => ui.p.muted,
-            };
+            let color = change_color(ui, result);
             let amount = format::display(metric, result.and_then(|r| r.delta), ui.lang, true);
             let percent = result
                 .map(|r| relative(ui, r))
@@ -308,10 +303,20 @@ fn overlapping_change(row: &ComparisonRow) -> bool {
     row.ranges_overlap && row.delta.is_some_and(|d| d != 0.)
 }
 
+/// Overlapping observations never read as an improvement or a regression.
+pub(super) fn change_color(ui: Ui, row: Option<&ComparisonRow>) -> iced::Color {
+    match row.map(|r| &r.change) {
+        _ if row.is_some_and(overlapping_change) => ui.p.text,
+        Some(Change::Increased | Change::Appeared) => ui.p.coral,
+        Some(Change::Decreased) => ui.p.sea,
+        _ => ui.p.muted,
+    }
+}
+
 fn insights(ui: Ui, cmp: &Comparison, focus: Focus, pilot: bool) -> View<'static> {
     let mut section = column![].width(Fill).spacing(8);
     if cmp.compatible {
-        if let Some(metric) = highlight(cmp) {
+        if let Some(metric) = cmp.leading_change() {
             let text = format!(
                 "{}   ·   {}",
                 metric.title(ui.lang),

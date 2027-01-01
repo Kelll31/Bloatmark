@@ -1,9 +1,10 @@
 //! Offline cross-check for the two fixed English-language Windows images.
 //! This command never mounts a disk, executes a package or contacts a VM.
 mod events;
+use crate::trial::Inputs;
 use crate::{
     Result, Suite, alpha, ensure, hardware,
-    inputs::{self, Pair, Plan, regular},
+    inputs::{self, Package, Pair, Plan, regular},
     recovery::{data, small},
     repeat,
 };
@@ -14,7 +15,7 @@ use std::fs;
 use std::path::Path;
 use uuid::Uuid;
 
-fn manifest(dir: &Path) -> Result<usize> {
+pub(crate) fn manifest(dir: &Path) -> Result<usize> {
     let list = small(&dir.join("SHA256SUMS"))?;
     let mut names = BTreeSet::new();
     for row in list.lines() {
@@ -60,7 +61,7 @@ fn manifest(dir: &Path) -> Result<usize> {
 
 // Compare the pre-boot host snapshots, with no live VM, volume or VHD access.
 // Paths recorded by Hyper-V are data to compare, never inputs to open.
-fn identities(root: &Path, kind: &str, owner: &str, vm: &str) -> Result<()> {
+pub(crate) fn identities(root: &Path, kind: &str, owner: &str, vm: &str) -> Result<()> {
     let dir = root.join(kind);
     let name = hardware::name(Uuid::parse_str(owner)?, kind);
     let ledger = small(&root.join("base.sha256"))?;
@@ -113,7 +114,7 @@ fn product(root: &Path, pair: &Pair, owner: &str, agent: &str) -> Result<Value> 
     let id = small(&folder.join("created.id"))?;
     let vm = Uuid::parse_str(&id)?;
     ensure(!vm.is_nil() && vm.to_string() == id, "bad VM ID")?;
-    if alpha::profile(pair.name) {
+    if alpha::application(pair.name) {
         identities(root, pair.name, owner, &id)?;
     }
     let dir = folder.join("evidence");
@@ -161,7 +162,7 @@ fn product(root: &Path, pair: &Pair, owner: &str, agent: &str) -> Result<Value> 
             "missing Studio shortcut removal receipt",
         )?;
     }
-    if pair.name == "bloatmark" || alpha::profile(pair.name) {
+    if pair.name == "bloatmark" || alpha::application(pair.name) {
         ensure(
             disk["project_sha256"] == small(&reports.join("reviewed.sha256"))?,
             "offline project hash differs",
@@ -179,6 +180,15 @@ fn product(root: &Path, pair: &Pair, owner: &str, agent: &str) -> Result<Value> 
     )
 }
 
+// The one package that both guests of a release trial have in common.
+fn subject(suite: Suite, pairs: &[Pair; 2]) -> Option<&Package> {
+    match suite {
+        Suite::Lab | Suite::Folder => None,
+        Suite::Alpha => Some(&pairs[0].a),
+        Suite::Release => Some(&pairs[0].b),
+    }
+}
+
 pub(crate) fn run(pin: &str, owner: &str, suite: Suite) -> Result<()> {
     let id = Uuid::parse_str(owner)?;
     ensure(
@@ -188,7 +198,7 @@ pub(crate) fn run(pin: &str, owner: &str, suite: Suite) -> Result<()> {
     let location = suite.destination(id)?;
     let root = match suite {
         Suite::Lab => repeat::from_root(&location, id, pin)?.root,
-        Suite::Alpha => location,
+        Suite::Alpha | Suite::Release | Suite::Folder => location,
     };
     let stored = data(&root.join("inputs.json"))?;
     let hash = |name: &str| -> Result<String> {
@@ -207,7 +217,7 @@ pub(crate) fn run(pin: &str, owner: &str, suite: Suite) -> Result<()> {
         controller: hash("controller")?,
         pairs: match suite {
             Suite::Lab => inputs::fixed_pairs(inputs::Fixtures::previous(&stored["pairs"])?)?,
-            Suite::Alpha => alpha::pairs()?,
+            Suite::Alpha | Suite::Release | Suite::Folder => suite.pairs()?,
         },
     };
     ensure(
@@ -236,8 +246,11 @@ pub(crate) fn run(pin: &str, owner: &str, suite: Suite) -> Result<()> {
         "two different VM IDs required",
     )?;
     let mut output = json!({"schema_version":1,"pin":pin,"owner":owner,"products":products});
-    if suite == Suite::Alpha {
-        output["release_sha256"] = plan.pairs[0].a.sha256.clone().into();
+    if let Some(package) = subject(suite, &plan.pairs) {
+        output["release_sha256"] = package.sha256.clone().into();
+        if let Some(sums) = &package.sums_sha256 {
+            output["release_sums_sha256"] = sums.clone().into();
+        }
     }
     println!("{}", serde_json::to_string_pretty(&output)?);
     Ok(())

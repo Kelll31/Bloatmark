@@ -3,11 +3,9 @@
 //! command-line argument, build metadata or a guest report.
 use crate::{
     Result, ensure,
-    inputs::{self, Package, Pair},
+    inputs::{self, Built, Package, Pair},
 };
 use bloatmark_packaging::release;
-use std::fs::File;
-use std::io::Read;
 use std::path::Path;
 
 pub(crate) const INSTALL: &str = "alpha-install";
@@ -20,14 +18,21 @@ pub(crate) const CEDAR: [&str; 2] = [
     "c4a9d91060a8d980f347bdf914df90d78918510cb38186e04bd455e4311f929a",
 ];
 
+/// Guests that run the real Bloatmark program and need the longer session.
+pub(crate) fn application(kind: &str) -> bool {
+    profile(kind) || crate::folder::profile(kind)
+}
+
+/// Guests that install the complete Bloatmark application. The release suite
+/// uses the same install paths, shortcuts and session budget.
 pub(crate) fn profile(kind: &str) -> bool {
-    matches!(kind, INSTALL | UPGRADE)
+    matches!(kind, INSTALL | UPGRADE) || crate::release::profile(kind)
 }
 
 pub(crate) fn check_drive(letter: Option<&str>) -> Result<()> {
     ensure(
         letter == Some("G"),
-        "alpha verification requires a controller built with BLOATMARK_LAB_DISK=G",
+        "alpha, release and folder verification require a controller built with BLOATMARK_LAB_DISK=G",
     )
 }
 
@@ -68,47 +73,23 @@ pub(crate) fn product_name(version: &str) -> Result<&'static str> {
 
 fn package(input: Input) -> Result<Package> {
     let dir = Path::new("out/alpha1-msi/builds").join(input.folder);
-    let msi = dir.join("package.msi");
-    inputs::regular(&msi)?;
-    let build = inputs::load_json(&dir.join("build.json"))?;
-    let file = File::open(&msi)?;
-    let meta = file.metadata()?;
-    const LIMIT: u64 = 128 * 1024 * 1024;
+    let built = Built::open(&dir)?;
+    let info = release::preflight(built.bytes, input.version, input.exe)?;
     ensure(
-        meta.is_file() && (1..=LIMIT).contains(&meta.len()),
-        "invalid alpha installer size or type",
-    )?;
-    let mut bytes = Vec::with_capacity(meta.len() as usize);
-    file.take(LIMIT + 1).read_to_end(&mut bytes)?;
-    let hash = inputs::digest(&bytes);
-    ensure(
-        bytes.len() as u64 == meta.len()
-            && build["schema_version"] == 1
-            && build["file"] == "package.msi"
-            && build["backend"] == "native"
-            && build["database_api"] == "passed"
-            && build["sha256"] == hash,
-        "alpha build receipt and MSI disagree",
-    )?;
-    let info = release::preflight(bytes, input.version, input.exe)?;
-    ensure(
-        build["inspection"] == serde_json::to_value(&info)?
-            && info.sha256 == hash
+        built.receipt["inspection"] == serde_json::to_value(&info)?
+            && info.sha256 == built.sha256
             && info.product_name == input.product
             && info.version == input.version
-            && info.arch == "x64"
             && info.file_count == 295
             && info.component_count == 296
-            && info.custom_actions == 0
-            && ["Shortcut", "Icon", "CreateFolder"]
-                .iter()
-                .all(|table| info.tables.iter().any(|name| name.as_str() == *table)),
+            && inputs::desktop_layout(&info),
         "expected the reviewed Windows x64 alpha package layout",
     )?;
     Ok(Package {
-        msi,
-        sha256: hash,
+        msi: built.msi,
+        sha256: built.sha256,
         exe_sha256: input.exe.to_owned(),
+        sums_sha256: None,
         version: input.version.to_owned(),
         product: info.product_code,
         family: info.upgrade_code,
@@ -157,11 +138,13 @@ pub(crate) fn pairs() -> Result<[Pair; 2]> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::trial::Inputs;
     fn fixture(input: Input, digest: &str) -> Package {
         Package {
             msi: Path::new(input.folder).join("package.msi"),
             sha256: digest.repeat(64),
             exe_sha256: input.exe.to_owned(),
+            sums_sha256: None,
             version: input.version.to_owned(),
             product: input.product.to_owned(),
             family: "same".to_owned(),
@@ -189,6 +172,53 @@ mod tests {
             assert_eq!(p.job()["baseline_exe_sha256"], p.a.exe_sha256);
             assert_eq!(p.job()["candidate_exe_sha256"], p.b.exe_sha256);
         }
+        Ok(())
+    }
+
+    // The reviewed plan of the published Alpha 1 run. Its pin is the digest of
+    // these serialized bytes, so any change to the field set breaks the audit.
+    #[cfg(windows)]
+    #[test]
+    fn the_published_alpha_plan_keeps_its_pin() -> Result<()> {
+        let reviewed = |input: Input, sha256: &str, product: &str| Package {
+            msi: Path::new("out/alpha1-msi/builds")
+                .join(input.folder)
+                .join("package.msi"),
+            sha256: sha256.into(),
+            exe_sha256: input.exe.into(),
+            sums_sha256: None,
+            version: input.version.into(),
+            product: product.into(),
+            family: "{D61D7F19-661E-80D0-BE93-24B33B32D136}".into(),
+        };
+        let pairs = matrix(
+            reviewed(
+                PREVIOUS,
+                "763dbc5eee237460d0fe7d245b36ba7f275e486a249270531848356171fc2da4",
+                "{AF54B8F4-F890-8943-8F78-4E18482491FD}",
+            ),
+            reviewed(
+                ALPHA,
+                "b9b405b19c9b92a547931a4e266663b20171a23c3730e6de011f89177c32c2b9",
+                "{14D592BE-58EB-8C49-B903-7D041B6AFFC8}",
+            ),
+            reviewed(
+                NEXT,
+                "90eef6b5ce6916957d57392cb06e674236b664f6ebe6402fe31cb947b7955585",
+                "{8252E332-F886-839C-A96B-C7744D51BF7A}",
+            ),
+        )?;
+        let plan = inputs::Plan {
+            media: inputs::ISO_DIGEST,
+            agent: "c06a3c825249e5b868a3a3eaf75ca56537c9ea33c4f1271093077fcb1f3c12e8".into(),
+            session: "a3ad08924cdf5290f7bdcffb2b2eb65112ac5f1a0b7ccfc7996fff244fac356f".into(),
+            controller: "7d446e5d54cbe4e7c97ab1061915bdf2df9068ac42fe2f9725376842e4d6e40e".into(),
+            pairs,
+        };
+        assert_eq!(
+            plan.pin()?,
+            "4a63879b890409e25e679dbafbec63a0ad3cec26a40c997e264489dcbac2dd65"
+        );
         Ok(())
     }
 

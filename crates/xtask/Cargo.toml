@@ -9,6 +9,7 @@ publish.workspace = true
 [dependencies]
 bloatmark-core.workspace = true
 bloatmark-i18n.workspace = true
+bloatmark-report.workspace = true
 bloatmark-studio.workspace = true
 bloatmark-puff.workspace = true
 image = { version = "0.25", default-features = false, features = ["png"] }

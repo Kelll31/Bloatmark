@@ -223,6 +223,7 @@ impl State {
             .width(Fill)
             .spacing(18);
         let panel = container(content)
+            .id(crate::ui::DIALOG)
             .padding(pad)
             .max_width(490)
             .width(Fill)

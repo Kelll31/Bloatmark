@@ -48,7 +48,7 @@ Choose A and B using the two selectors. The same projection cannot occupy both s
 
 The shared statistics engine calculates **B − A**. A percentage requires A > 0. CPU uses percentage points. A new count from zero is labeled **New**. Each side needs three eligible observations per metric. Open the corresponding row to see exact counts and excluded trials.
 
-Filter by phase or direction. **Largest % first** orders comparable relative changes by magnitude. CPU, unavailable metrics and new registrations have no percentage rank. Overlapping ranges are marked beside the change. A change alone provides no causal explanation.
+Filter by phase or direction. **Largest % first** orders comparable relative changes by magnitude. CPU, unavailable metrics, new registrations and changes with overlapping ranges have no percentage rank and follow the ranked rows. Overlapping ranges are marked beside the change. A change alone provides no causal explanation.
 
 ## Keyboard
 

@@ -27,7 +27,13 @@ const LOGS: [&str; 5] = [
     "downgrade.log",
     "uninstall.log",
 ];
-fn retrieve(from: &Path, to: &Path, file: &str) -> Result<()> {
+const LIMIT: u64 = 16 * 1024 * 1024;
+
+/// A missing file fits as well. Nothing is copied for it.
+pub(crate) fn fits(path: &Path) -> Result<bool> {
+    Ok(!path.try_exists()? || path.symlink_metadata()?.len() <= LIMIT)
+}
+pub(crate) fn retrieve(from: &Path, to: &Path, file: &str) -> Result<()> {
     let source = from.join(file);
     if !source.try_exists()? {
         return Ok(());
@@ -35,12 +41,30 @@ fn retrieve(from: &Path, to: &Path, file: &str) -> Result<()> {
     inputs::regular(&source)?;
     let md = source.metadata()?;
     ensure(
-        md.is_file() && md.len() <= 16 * 1024 * 1024,
+        md.is_file() && md.len() <= LIMIT,
         "unexpected result type or size",
     )?;
     let dst = to.join(file);
     write_new(&dst, &fs::read(&source)?)?;
     Ok(())
+}
+/// A copy of the account answer file or the one-time passwords must never
+/// be retrieved, even for diagnosing a failed Windows setup.
+pub(crate) fn ledger(out: &Path) -> Result<()> {
+    let mut list = String::new();
+    for dir in ["logs", "reports"] {
+        let mut files = fs::read_dir(out.join(dir))?.collect::<std::io::Result<Vec<_>>>()?;
+        files.sort_by_key(|x| x.file_name());
+        for entry in files {
+            list.push_str(&format!(
+                "{}  {}/{}\n",
+                inputs::sha(&entry.path())?,
+                dir,
+                entry.file_name().to_string_lossy()
+            ));
+        }
+    }
+    write_new(&out.join("SHA256SUMS"), list.as_bytes())
 }
 pub(crate) fn collect(
     drive: &Path,
@@ -88,22 +112,7 @@ pub(crate) fn collect(
             )?;
         }
     }
-    // A copy of the account answer file or the one-time passwords must never
-    // be retrieved, even for diagnosing a failed Windows setup.
-    let mut list = String::new();
-    for dir in ["logs", "reports"] {
-        let mut files = fs::read_dir(out.join(dir))?.collect::<std::io::Result<Vec<_>>>()?;
-        files.sort_by_key(|x| x.file_name());
-        for entry in files {
-            list.push_str(&format!(
-                "{}  {}/{}\n",
-                inputs::sha(&entry.path())?,
-                dir,
-                entry.file_name().to_string_lossy()
-            ));
-        }
-    }
-    write_new(&out.join("SHA256SUMS"), list.as_bytes())?;
+    ledger(out)?;
     let status = validate(&logs, &reports, &pair.a.sha256, &pair.b.sha256)?;
     if status == "passed" {
         let summary: Value = serde_json::from_slice(&fs::read(logs.join("session.json"))?)?;

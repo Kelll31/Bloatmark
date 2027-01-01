@@ -1,6 +1,7 @@
 //! Second retrieval after the original host stopped before it could export
 //! evidence. No boot, installer, guest commands, credentials or VM changes.
 //! The failed controller's result and all previous evidence remain untouched.
+use crate::trial::Inputs;
 use crate::{
     Audit, Result,
     disks::{self, Base},

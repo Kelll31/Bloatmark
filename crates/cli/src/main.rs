@@ -15,6 +15,7 @@ use bloatmark_storage::{self as storage, ArtifactStore, Objects, Store};
 
 use serde::Serialize;
 use serde_json::{Value, json};
+use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -117,9 +118,14 @@ impl Response {
     }
 }
 
+/// The bundled study is exported for reading. It is not an input format.
+fn is_study(bytes: &[u8]) -> bool {
+    serde_json::from_slice::<Value>(bytes).is_ok_and(|v| v["method_id"] == corelib::pilot::METHOD)
+}
+
 struct Settings {
     db: Option<PathBuf>,
-    store: PathBuf,
+    stores: pack::Stores,
     lang: Lang,
 }
 impl Settings {
@@ -166,10 +172,20 @@ impl Settings {
         Ok(s)
     }
     fn resolve(&self, s: &str) -> Result<Series> {
-        if Path::new(s).is_file() {
-            return Ok(Series::parse_demo(&files::read(Path::new(s), 2 << 20)?)?);
+        let path = Path::new(s);
+        if !path.is_file() {
+            if s.starts_with("synthetic-") || s.starts_with("local-") {
+                return self.by_id(s);
+            }
+            let reason = self.lang.t("cli_not_found");
+            return Err(Failure::input(format!("{reason}: {s}")));
         }
-        self.by_id(s)
+        let bytes = files::read(path, 2 << 20)?;
+        if is_study(&bytes) {
+            let reason = self.lang.t("cli_display_only");
+            return Err(Failure::input(format!("{s}: {reason}")));
+        }
+        Ok(Series::parse_demo(&bytes)?)
     }
     fn series_plan(&self, id: &str) -> Result<pack::Plan> {
         let s = self.by_id(id)?;
@@ -278,7 +294,7 @@ fn execute(cli: Cli) -> Result<Response> {
     let lang = help::gui_or_default(&cli);
     let settings = Settings {
         db: cli.db,
-        store: cli.store,
+        stores: pack::Stores::resolve(cli.store, Path::new("")),
         lang,
     };
     match cli.command {
@@ -379,7 +395,7 @@ fn execute(cli: Cli) -> Result<Response> {
                 json!({"kind":c.kind,"passed":result.passed,"findings":result.findings,"base_id":c.base_id,"candidate_id":c.candidate_id}),
             )
         }
-        Command::Plan(cmd) => packaging::plan(cmd),
+        Command::Plan(cmd) => packaging::plan(cmd, &settings),
         Command::Package(cmd) => packaging::package(cmd, &settings),
         #[cfg(not(feature = "gui"))]
         Command::Studio(_) => Err(Failure::new(3, lang.t("puff_no_gui"))),
@@ -396,7 +412,7 @@ fn execute(cli: Cli) -> Result<Response> {
                 }
                 _ => None,
             };
-            bloatmark_studio::open_standalone(path.as_deref(), lang, &settings.store)
+            bloatmark_studio::open_standalone(path.as_deref(), lang, settings.stores.clone())
                 .map_err(|s| Failure::new(3, s))?;
             Response::document(json!({"status":"closed"}))
         }
@@ -459,6 +475,13 @@ fn execute(cli: Cli) -> Result<Response> {
     }
 }
 
+fn print(value: &Value, pretty: bool) -> std::io::Result<()> {
+    let mut out = BufWriter::new(std::io::stdout().lock());
+    pack::write_visible_json(&mut out, value, pretty)?;
+    out.write_all(b"\n")?;
+    out.flush()
+}
+
 fn main() -> ExitCode {
     let mut args = std::env::args_os().collect::<Vec<_>>();
     if args.len() == 1 {
@@ -505,12 +528,20 @@ fn main() -> ExitCode {
     let wants_json = cli.json;
     let code = match execute(cli) {
         Ok(response) => {
-            match (wants_json, response.text) {
-                (true, _) => println!("{}", response.value),
-                (false, Some(text)) => println!("{text}"),
-                (false, None) => println!("{:#}", response.value),
+            let printed = match (wants_json, response.text) {
+                (false, Some(text)) => {
+                    println!("{text}");
+                    Ok(())
+                }
+                (json, _) => print(&response.value, !json),
+            };
+            match printed {
+                Ok(()) => response.code,
+                Err(e) => {
+                    eprintln!("Bloatmark · {}\n{e}", language.t("cli_error_1"));
+                    1
+                }
             }
-            response.code
         }
         Err(e) => {
             if wants_json {

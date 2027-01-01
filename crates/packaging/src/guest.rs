@@ -2,11 +2,10 @@
 //! administrator and non-admin interactive user run distinct stages.
 //! Paths, executable names, operations and launch arguments are fixed.
 mod bloatmark;
+mod fixture;
 mod system;
-use crate::{
-    Error, Inspection, Result, Verification, model::valid_hash, native, portable, release,
-};
-use serde::Deserialize;
+use crate::{Error, Inspection, Result, Verification, folder, native, portable};
+use fixture::{Contents, Fixture, approved_job};
 use std::fs::File;
 use std::os::windows::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
@@ -16,94 +15,6 @@ use windows_sys::Win32::Storage::FileSystem::FILE_SHARE_READ;
 
 const ROOT: &str = r"C:\ProgramData\BloatmarkLab\verification";
 const STUDIO_EXE: &str = r"C:\Program Files\Bloatmark\bloatmark-studio.exe";
-const STUDIO_SHORTCUT: &str =
-    r"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Bloatmark Studio.lnk";
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Fixture {
-    Cedar,
-    Bloatmark,
-    AlphaInstall,
-    AlphaUpgrade,
-}
-
-impl Fixture {
-    fn alpha(self) -> bool {
-        matches!(self, Self::AlphaInstall | Self::AlphaUpgrade)
-    }
-
-    fn exe(self) -> &'static Path {
-        Path::new(match self {
-            Self::Cedar => r"C:\Program Files\local.cedar\Cedar.exe",
-            Self::Bloatmark => r"C:\Program Files\local.bloatmark\bloatmark.exe",
-            Self::AlphaInstall | Self::AlphaUpgrade => r"C:\Program Files\Bloatmark\bloatmark.exe",
-        })
-    }
-
-    fn shortcut(self) -> &'static str {
-        match self {
-            Self::Cedar => r"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\local.cedar.lnk",
-            Self::Bloatmark | Self::AlphaInstall | Self::AlphaUpgrade => {
-                r"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Bloatmark.lnk"
-            }
-        }
-    }
-
-    fn component(self) -> String {
-        let app = match self {
-            Self::Cedar => "local.cedar",
-            Self::Bloatmark => "local.bloatmark",
-            Self::AlphaInstall | Self::AlphaUpgrade => release::APP,
-        };
-        component_id(app, self.exe())
-    }
-
-    fn singleton(self, components: usize) -> bool {
-        self == Self::Bloatmark && components == 1
-    }
-
-    fn versions(self) -> [&'static str; 2] {
-        match self {
-            Self::Cedar => ["1.0.0", "1.1.0"],
-            Self::Bloatmark | Self::AlphaInstall => ["0.1.0", "0.1.1"],
-            Self::AlphaUpgrade => ["0.0.65535", "0.1.0"],
-        }
-    }
-
-    fn alpha_hashes(self) -> Option<[&'static str; 2]> {
-        match self {
-            Self::AlphaInstall => Some([release::ALPHA_SHA256, release::NEXT_SHA256]),
-            Self::AlphaUpgrade => Some([release::PREVIOUS_SHA256, release::ALPHA_SHA256]),
-            Self::Cedar | Self::Bloatmark => None,
-        }
-    }
-
-    fn check_project(self, reports: &Path) -> Result<()> {
-        match self {
-            Self::Cedar => check_cedar_project(),
-            Self::Bloatmark | Self::AlphaInstall | Self::AlphaUpgrade => {
-                bloatmark::check_project(reports)
-            }
-        }
-    }
-
-    fn handle(self, bytes: Vec<u8>, version: &str, hash: &str) -> Result<Inspection> {
-        match self {
-            Self::Cedar => native::preflight_cedar(bytes, version, hash),
-            Self::Bloatmark => native::preflight_bloatmark(bytes, version, hash),
-            Self::AlphaInstall | Self::AlphaUpgrade => release::preflight(bytes, version, hash),
-        }
-    }
-}
-
-fn component_id(app: &str, exe: &Path) -> String {
-    let name = exe
-        .file_name()
-        .and_then(|v| v.to_str())
-        .expect("fixed ASCII name");
-    let (_, guid) = crate::project::file_identity(app, name);
-    format!("{{{guid}}}")
-}
 
 const STAGES: [(&str, usize, usize, bool); 6] = [
     ("install", 0, 3, true),
@@ -118,63 +29,12 @@ fn fail(s: &str) -> Error {
     Error::Verification(s.into())
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Job {
-    schema_version: u32,
-    baseline_sha256: String,
-    candidate_sha256: String,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct BloatmarkJob {
-    schema_version: u32,
-    baseline_sha256: String,
-    candidate_sha256: String,
-    baseline_exe_sha256: String,
-    candidate_exe_sha256: String,
-}
-
-fn approved_job(
-    fixture: Fixture,
-    bytes: &[u8],
-    cedar: (String, String),
-) -> Result<(Job, [String; 2])> {
-    let (job, hashes): (Job, _) = match fixture {
-        Fixture::Cedar => (serde_json::from_slice(bytes)?, [cedar.0, cedar.1]),
-        Fixture::Bloatmark | Fixture::AlphaInstall | Fixture::AlphaUpgrade => {
-            let input: BloatmarkJob = serde_json::from_slice(bytes)?;
-            (
-                Job {
-                    schema_version: input.schema_version,
-                    baseline_sha256: input.baseline_sha256,
-                    candidate_sha256: input.candidate_sha256,
-                },
-                [input.baseline_exe_sha256, input.candidate_exe_sha256],
-            )
-        }
-    };
-    if job.schema_version != 1
-        || !valid_hash(&job.baseline_sha256)
-        || !valid_hash(&job.candidate_sha256)
-        || !hashes.iter().all(|h| valid_hash(h))
-        || job.baseline_sha256 == job.candidate_sha256
-        || hashes[0] == hashes[1]
-        || fixture
-            .alpha_hashes()
-            .is_some_and(|expected| hashes.each_ref().map(String::as_str) != expected)
-    {
-        return Err(fail("invalid verification job"));
-    }
-    Ok((job, hashes))
-}
-
 struct Package {
     path: PathBuf,
     info: Inspection,
     fixture: Fixture,
     exe_hash: String,
+    contents: Contents,
     _read_lock: File,
 }
 impl Package {
@@ -182,7 +42,7 @@ impl Package {
         fixture: Fixture,
         name: &str,
         hash: &str,
-        exe_hash: String,
+        approved: String,
         version: &str,
     ) -> Result<Self> {
         let path = Path::new(ROOT).join(name);
@@ -196,12 +56,16 @@ impl Package {
         if portable::digest(&bytes) != hash {
             return Err(fail("package differs from administrator-approved SHA-256"));
         }
-        let info = fixture.handle(bytes, version, &exe_hash)?;
+        let (info, contents) = fixture.handle(bytes, version, &approved)?;
+        let exe_hash = contents
+            .release()
+            .map_or(approved, |r| r.exe_sha256().to_owned());
         Ok(Self {
             path,
             info,
             fixture,
             exe_hash,
+            contents,
             _read_lock: lock,
         })
     }
@@ -226,38 +90,35 @@ impl Package {
         if !exe.try_exists()? {
             return Err(fail("registered MSI is missing its approved executable"));
         }
-        if portable::digest(&portable::read_local(exe, portable::MAX_TOTAL)?) != self.exe_hash {
+        if portable::digest(&portable::read_local(&exe, portable::MAX_TOTAL)?) != self.exe_hash {
             return Err(fail(
                 "installed executable SHA-256 differs from the approved payload",
             ));
         }
-        let root = exe.parent().expect("fixed path");
-        if self.fixture.alpha() {
-            release::check_installed(root, &self.info.version)?;
-        } else if std::fs::read_dir(root)?.count() != 1 {
-            return Err(fail(
-                "unexpected files in the installed application directory",
-            ));
+        let root = self.fixture.directory();
+        match &self.contents {
+            Contents::Release(release) => release.check_installed(&root)?,
+            Contents::Folder(files) => crate::release::check_tree(&root, files)?,
+            Contents::Program if std::fs::read_dir(&root)?.count() != 1 => {
+                return Err(fail(
+                    "unexpected files in the installed application directory",
+                ));
+            }
+            Contents::Program => {}
+        }
+        if let Fixture::Folder(trial) = self.fixture {
+            system::product_details(&self.info.product_code, &trial.product())?;
         }
         Ok(())
     }
 
     fn shortcut(&self) -> Result<()> {
-        system::shortcut(
-            self.fixture.shortcut(),
-            &self.info.product_code,
-            &self.fixture.component(),
-            self.fixture.exe(),
-            self.fixture.singleton(self.info.component_count),
-        )?;
-        if self.fixture.alpha() {
-            let studio = Path::new(STUDIO_EXE);
+        for link in self.fixture.links() {
             system::shortcut(
-                STUDIO_SHORTCUT,
+                &link,
                 &self.info.product_code,
-                &component_id(release::APP, studio),
-                studio,
-                false,
+                &self.fixture.component(&link.exe),
+                self.fixture.singleton(self.info.component_count),
             )?;
         }
         if self.fixture != Fixture::Cedar {
@@ -440,16 +301,19 @@ impl Trial {
             portable::check_path(path)?;
             Ok(path.try_exists()?)
         };
-        if present(fixture.exe().parent().expect("fixed path"))?
-            || present(Path::new(fixture.shortcut()))?
-            || (fixture.alpha() && present(Path::new(STUDIO_SHORTCUT))?)
+        for link in fixture.links() {
+            if present(&link.path)? {
+                return Err(fail("expected no Start menu link of this application"));
+            }
+        }
+        if present(&fixture.directory())?
             || (fixture == Fixture::Cedar && system::product_version()?.is_some())
             || system::has_related(&self.base.info.upgrade_code)?
             || !system::registered(&self.base.info.product_code, false)
             || !system::registered(&self.next.info.product_code, false)
         {
             return Err(fail(
-                "expected no files, shortcut, version value or product registration in this family",
+                "expected no files, version value or product registration in this family",
             ));
         }
         Ok(())
@@ -469,7 +333,7 @@ impl Trial {
             1 => {
                 self.base.installed()?;
                 self.services_unchanged()?;
-                Ok(if self.base.fixture.alpha() {
+                Ok(if self.base.fixture.full() {
                     "Full installed file set and digests, version, registration and service inventory match"
                 } else {
                     "Original binary digest, version, registration and service inventory match"
@@ -482,7 +346,7 @@ impl Trial {
                     Fixture::Bloatmark => {
                         "Start menu link and cached product icon match the installed executable and approved artwork"
                     }
-                    Fixture::AlphaInstall | Fixture::AlphaUpgrade => {
+                    _ => {
                         "Both advertised Start menu links match their installed components and the cached product icon matches the approved artwork"
                     }
                 })
@@ -493,10 +357,10 @@ impl Trial {
                     Fixture::Cedar => {
                         "Non-admin Cedar window became ready, saved and closed normally"
                     }
-                    Fixture::Bloatmark => {
+                    Fixture::Bloatmark | Fixture::Folder(_) => {
                         "Standard user created a demo and plan copy. The visible Bloatmark Index responded and closed normally"
                     }
-                    Fixture::AlphaInstall | Fixture::AlphaUpgrade => {
+                    _ => {
                         "Standard user saved a reviewed plan. Both Bloatmark Index and Studio responded and closed normally"
                     }
                 })
@@ -513,7 +377,7 @@ impl Trial {
                 self.msiexec(index)?;
                 self.base.installed()?;
                 self.base.shortcut()?;
-                if self.base.fixture.alpha() {
+                if self.base.fixture.full() {
                     self.services_unchanged()?;
                     Ok(
                         "Repair restored the missing executable. All files, both links, product icon and service inventory match",
@@ -530,7 +394,7 @@ impl Trial {
                 }
                 self.next.shortcut()?;
                 self.services_unchanged()?;
-                Ok(if self.next.fixture.alpha() {
+                Ok(if self.next.fixture.full() {
                     "Upgrade removed the old product. All files, both links, product icon, version and service inventory match"
                 } else {
                     "Upgrade removed the old product and installed the new executable, link and version"
@@ -543,14 +407,14 @@ impl Trial {
                 if !system::registered(&self.base.info.product_code, false) {
                     return Err(fail("downgrade registered the older product"));
                 }
-                if self.next.fixture.alpha() {
+                if self.next.fixture.full() {
                     self.services_unchanged()?;
                 }
                 Ok("Downgrade was refused and the newer version remains installed")
             }
             8 => {
                 self.next.launch(false, &self.reports)?;
-                Ok(if self.next.fixture.alpha() {
+                Ok(if self.next.fixture.desktop() {
                     "Upgraded Index and Studio responded and closed normally. The standard user's reviewed plan is unchanged"
                 } else {
                     "The new version opened and preserved the original user project"
@@ -565,7 +429,7 @@ impl Trial {
                 std::thread::sleep(Duration::from_secs(30));
                 self.absent()?;
                 self.services_unchanged()?;
-                Ok(if self.next.fixture.alpha() {
+                Ok(if self.next.fixture.full() {
                     "Program directory, both Start menu links and product registrations are gone. Service inventory unchanged"
                 } else {
                     "Program, menu, version and product registrations are gone. Service inventory unchanged"
@@ -600,6 +464,23 @@ pub fn run_alpha_upgrade_stage(stage: &str) -> Result<Verification> {
     run_stage(Fixture::AlphaUpgrade, stage)
 }
 
+/// Upgrade the published Alpha 1 to the current release and remove it.
+pub fn run_release_upgrade_stage(stage: &str) -> Result<Verification> {
+    run_stage(Fixture::ReleaseUpgrade, stage)
+}
+
+/// Install and repair the current release, then move to a private later build.
+pub fn run_release_next_stage(stage: &str) -> Result<Verification> {
+    run_stage(Fixture::ReleaseNext, stage)
+}
+
+/// Verify one of the two packages made from ordinary folders.
+pub fn run_folder_stage(name: &str, stage: &str) -> Result<Verification> {
+    let trial = folder::Trial::find(name)
+        .ok_or_else(|| Error::Invalid("unknown folder verification".into()))?;
+    run_stage(Fixture::Folder(trial), stage)
+}
+
 fn run_stage(fixture: Fixture, stage: &str) -> Result<Verification> {
     let (ordinal, &(_, start, end, admin)) = STAGES
         .iter()
@@ -622,20 +503,20 @@ fn run_stage(fixture: Fixture, stage: &str) -> Result<Verification> {
         &portable::read_local(&root.join("job.json"), 4096)?,
         cedar,
     )?;
-    let [v1, v2] = fixture.versions();
+    let [v1, v2] = fixture.versions()?;
     let base = Package::open(
         fixture,
         "baseline.msi",
         &job.baseline_sha256,
         first_hash,
-        v1,
+        &v1,
     )?;
     let next = Package::open(
         fixture,
         "candidate.msi",
         &job.candidate_sha256,
         second_hash,
-        v2,
+        &v2,
     )?;
     if base.info.product_code == next.info.product_code
         || base.info.upgrade_code != next.info.upgrade_code
@@ -701,173 +582,4 @@ fn run_stage(fixture: Fixture, stage: &str) -> Result<Verification> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn alpha_jobs_pin_the_release_and_its_correct_neighbour_in_order() {
-        let pins = || ("a".repeat(64), "b".repeat(64));
-        for (profile, wrong, versions, first, second) in [
-            (
-                Fixture::AlphaInstall,
-                Fixture::AlphaUpgrade,
-                ["0.1.0", "0.1.1"],
-                release::ALPHA_SHA256,
-                release::NEXT_SHA256,
-            ),
-            (
-                Fixture::AlphaUpgrade,
-                Fixture::AlphaInstall,
-                ["0.0.65535", "0.1.0"],
-                release::PREVIOUS_SHA256,
-                release::ALPHA_SHA256,
-            ),
-        ] {
-            assert_eq!(profile.versions(), versions);
-            let input = serde_json::json!({
-                "schema_version": 1,
-                "baseline_sha256": "1".repeat(64),
-                "candidate_sha256": "2".repeat(64),
-                "baseline_exe_sha256": first,
-                "candidate_exe_sha256": second,
-            });
-            let bytes = serde_json::to_vec(&input).unwrap();
-            let (_, actual) = approved_job(profile, &bytes, pins()).unwrap();
-            assert_eq!(actual.each_ref().map(String::as_str), [first, second]);
-            assert!(approved_job(wrong, &bytes, pins()).is_err());
-            assert!(approved_job(Fixture::Cedar, &bytes, pins()).is_err());
-            for (field, invalid) in [
-                (
-                    "baseline_exe_sha256",
-                    serde_json::json!(release::STUDIO_SHA256),
-                ),
-                (
-                    "candidate_exe_sha256",
-                    serde_json::json!(release::STUDIO_SHA256),
-                ),
-                ("schema_version", serde_json::json!(2)),
-                ("path", serde_json::json!("alternative.msi")),
-                ("version", serde_json::json!("0.1.0")),
-                (
-                    "studio_exe_sha256",
-                    serde_json::json!(release::STUDIO_SHA256),
-                ),
-            ] {
-                let mut bad = input.clone();
-                bad[field] = invalid;
-                assert!(approved_job(profile, &serde_json::to_vec(&bad).unwrap(), pins()).is_err());
-            }
-            let mut reversed = input.clone();
-            reversed["baseline_exe_sha256"] = second.into();
-            reversed["candidate_exe_sha256"] = first.into();
-            assert!(
-                approved_job(profile, &serde_json::to_vec(&reversed).unwrap(), pins()).is_err()
-            );
-            let mut missing = input;
-            missing
-                .as_object_mut()
-                .unwrap()
-                .remove("candidate_exe_sha256");
-            assert!(approved_job(profile, &serde_json::to_vec(&missing).unwrap(), pins()).is_err());
-        }
-    }
-
-    #[test]
-    fn both_alpha_links_require_full_distinct_component_ids() {
-        let root = Path::new(r"C:\Program Files\Bloatmark");
-        let menu = Path::new(r"C:\ProgramData\Microsoft\Windows\Start Menu\Programs");
-        let studio = Path::new(STUDIO_EXE);
-        assert_eq!(studio, root.join("bloatmark-studio.exe"));
-        assert_eq!(
-            Path::new(STUDIO_SHORTCUT),
-            menu.join("Bloatmark Studio.lnk")
-        );
-        for profile in [Fixture::AlphaInstall, Fixture::AlphaUpgrade] {
-            assert_eq!(profile.exe(), root.join("bloatmark.exe"));
-            assert_eq!(Path::new(profile.shortcut()), menu.join("Bloatmark.lnk"));
-            assert_eq!(
-                profile.component(),
-                component_id("Bloatmark", profile.exe())
-            );
-            assert_ne!(profile.component(), component_id("Bloatmark", studio));
-            assert_ne!(profile.component(), Fixture::Bloatmark.component());
-            assert!(!profile.singleton(296));
-            assert!(!profile.singleton(1));
-        }
-        assert!(Fixture::Bloatmark.singleton(1));
-        assert!(!Fixture::Bloatmark.singleton(2));
-    }
-
-    #[test]
-    fn approved_jobs_are_disjoint_and_require_distinct_lowercase_hashes() {
-        let pins = || ("a".repeat(64), "b".repeat(64));
-        let input = serde_json::json!({
-            "schema_version":1,
-            "baseline_sha256": "1".repeat(64),
-            "candidate_sha256": "2".repeat(64)
-        });
-        let mut bytes = serde_json::to_vec(&input).unwrap();
-        assert!(approved_job(Fixture::Cedar, &bytes, pins()).is_ok());
-        assert!(approved_job(Fixture::Bloatmark, &bytes, pins()).is_err());
-        let mut input = input;
-        input["baseline_exe_sha256"] = "c".repeat(64).into();
-        input["candidate_exe_sha256"] = "d".repeat(64).into();
-        bytes = serde_json::to_vec(&input).unwrap();
-        let (_, hashes) = approved_job(Fixture::Bloatmark, &bytes, pins()).unwrap();
-        assert_eq!(hashes, ["c".repeat(64), "d".repeat(64)]);
-        assert!(approved_job(Fixture::Cedar, &bytes, pins()).is_err());
-        for (field, invalid) in [
-            ("baseline_exe_sha256", "d".repeat(64)),
-            ("candidate_exe_sha256", "A".repeat(64)),
-            ("baseline_sha256", "2".repeat(64)),
-            ("candidate_sha256", "x".repeat(64)),
-            ("path", "other.msi".into()),
-        ] {
-            let mut bad = input.clone();
-            bad[field] = invalid.into();
-            assert!(
-                approved_job(
-                    Fixture::Bloatmark,
-                    &serde_json::to_vec(&bad).unwrap(),
-                    pins()
-                )
-                .is_err()
-            );
-        }
-    }
-
-    #[test]
-    fn early_exit_keeps_the_windows_status_and_progress_marker() {
-        let detail = cedar_launch_error(Some(-1073741515), Duration::from_millis(482), Some(false))
-            .to_string();
-        assert!(detail.contains("482 ms"));
-        assert!(detail.contains("0xC0000135"));
-        assert!(detail.contains("preferences.ini absent"));
-        assert!(!detail.contains("timeout"));
-        let missing = cedar_launch_error(None, Duration::ZERO, None).to_string();
-        assert!(missing.contains("code unavailable"));
-        assert!(missing.contains("preferences.ini unknown"));
-    }
-
-    #[test]
-    fn both_verifiers_use_identical_matrix_boundaries() {
-        let mut previous = 0;
-        for (name, start, end, admin) in STAGES {
-            assert_eq!(previous, start);
-            assert!(end > start);
-            assert_eq!(admin, matches!(name, "install" | "upgrade" | "uninstall"));
-            previous = end;
-        }
-        assert_eq!(previous, crate::MATRIX.len());
-        assert_ne!(Fixture::Cedar.exe(), Fixture::Bloatmark.exe());
-        assert_ne!(Fixture::Cedar.shortcut(), Fixture::Bloatmark.shortcut());
-        assert_eq!(
-            Fixture::Cedar.component(),
-            "{50298006-5CAF-856F-A85E-25FF83A7F773}"
-        );
-        assert_eq!(
-            Fixture::Bloatmark.component(),
-            "{FA06F1CC-752A-87F3-AA51-F78871010539}"
-        );
-    }
-}
+mod tests;

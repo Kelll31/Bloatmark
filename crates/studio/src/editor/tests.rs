@@ -6,7 +6,7 @@ use iced_runtime::Action;
 use std::time::{Duration, Instant};
 
 fn demo() -> State {
-    State::new(PathBuf::from(".bloatmark/objects"))
+    State::new(Stores::chosen(".bloatmark/objects".into()))
 }
 fn desktop() -> Ui {
     Ui::new(1440., 900., Lang::En, true)
@@ -92,11 +92,11 @@ fn draft_is_preserved_when_opening_a_bad_file_or_interrupting_a_batch() {
     send(&mut app, Message::Reset);
     send(&mut app, Message::Mark("f01".into()));
     send(&mut app, Message::Mark("f03".into()));
-    send(&mut app, Message::ExcludeMarked);
-    assert!(matches!(app.dialog, Some(Dialog::Batch(_))));
+    send(&mut app, Message::DecideMarked(Decision::Exclude));
+    assert!(matches!(app.dialog, Some(Dialog::Batch(..))));
     send(&mut app, Message::Dismiss);
     assert_eq!(app.project.plan, before);
-    send(&mut app, Message::ExcludeMarked);
+    send(&mut app, Message::DecideMarked(Decision::Exclude));
     send(&mut app, Message::Confirm);
     assert_eq!(app.project.index.exclude, 7);
     assert_eq!(app.project.plan.history.len(), 2);
@@ -176,11 +176,13 @@ fn portable_import_requires_explicit_consent_and_real_local_objects() {
     std::fs::create_dir(&input).unwrap();
     // The non-executable ten-byte fixture exercises the optional menu entry.
     std::fs::write(input.join("labels.exe"), b"local test").unwrap();
-    let mut app = State::new(store.clone());
+    let mut app = State::new(Stores::chosen(store.clone()));
     send(&mut app, Message::Portable);
     app.portable.root = Some(input);
-    send(&mut app, Message::Product("cedar.test".into()));
-    send(&mut app, Message::Version("1.0.0".into()));
+    send(&mut app, Message::Import(Field::AppId, "cedar.test".into()));
+    send(&mut app, Message::Import(Field::Version, "1.0.0".into()));
+    send(&mut app, Message::Import(Field::Name, "Cedar".into()));
+    send(&mut app, Message::Import(Field::Publisher, "Test".into()));
     send(&mut app, Message::Confirm);
     assert!(app.is_demo() && !store.exists());
     send(&mut app, Message::Portable);
@@ -189,14 +191,8 @@ fn portable_import_requires_explicit_consent_and_real_local_objects() {
     run(&mut app, task);
     assert!(!app.is_demo());
     assert!(app.dirty() && !app.project.build_allowed());
-    // Neither the menu shortcut nor the version entry owns the file's bytes.
-    assert!(
-        app.project
-            .plan
-            .entries
-            .iter()
-            .any(|e| e.kind == "shortcut")
-    );
+    // The version entry does not own the file's bytes.
+    assert_eq!(app.project.plan.shortcuts.len(), 1);
     assert!(
         app.project
             .plan
@@ -225,7 +221,7 @@ fn portable_import_requires_explicit_consent_and_real_local_objects() {
     let task = app.generate(tmp.path().to_owned(), Pick::Source);
     assert!(app.busy());
     run(&mut app, task);
-    let out = tmp.path().join("bloatmark-wix");
+    let out = tmp.path().join("cedar.test-1.0.0-wix");
     assert!(app.output.as_ref().is_some_and(|v| v.contains("WiX")));
     assert!(
         out.read_dir()
@@ -268,6 +264,9 @@ fn every_screen_builds_in_both_themes_at_reference_widths() {
                 "build",
                 "export",
                 "portable",
+                "product",
+                "rejected",
+                "skipped",
                 "batch",
                 "reuse",
             ] {
@@ -287,6 +286,8 @@ fn every_screen_builds_in_both_themes_at_reference_widths() {
             include_str!("build.rs"),
             include_str!("update.rs"),
             include_str!("jobs.rs"),
+            include_str!("labels.rs"),
+            include_str!("product.rs"),
         ];
         for source in modules {
             for part in source.split("\"editor_").skip(1) {
@@ -462,7 +463,7 @@ fn keyboard_respects_restricted_entries_and_dialog_boundaries() {
     assert_eq!(app.project.index.selection, Some(2));
     press(&mut app, Key::Named(Named::Space), Modifiers::NONE);
     assert!(app.project.index.marked.contains(&2));
-    send(&mut app, Message::ExcludeMarked);
+    send(&mut app, Message::DecideMarked(Decision::Exclude));
     press(&mut app, Key::Character("e".into()), Modifiers::ALT);
     press(&mut app, Key::Named(Named::Enter), Modifiers::NONE);
     assert!(app.modal() && !app.dirty());

@@ -221,7 +221,32 @@ impl Scale {
 
 #[cfg(test)]
 mod tests {
+    use super::super::summary;
     use super::*;
+
+    #[test]
+    fn text_summary_marks_overlapping_changes_with_both_ranges() {
+        let fixture = |data: &[u8], values: [i64; 3]| {
+            let mut s = Series::parse_demo(data).unwrap();
+            for (run, v) in s.runs.iter_mut().zip(values.iter().cycle()) {
+                run.metrics.insert(M::Launch, Some(*v));
+            }
+            s
+        };
+        let a = fixture(bloatmark_core::DEMO_A, [700, 3400, 6700]);
+        let b = fixture(bloatmark_core::DEMO_B, [680, 690, 730]);
+        let text = summary(&bloatmark_core::compare(&a, &b), Lang::En);
+        let line = |m: M| {
+            text.lines()
+                .find(|l| l.starts_with(m.title(Lang::En)))
+                .unwrap()
+        };
+        let launch = line(M::Launch);
+        assert!(launch.contains("Ranges overlap"), "{launch}");
+        assert!(launch.contains("700 ms–6700 ms"), "{launch}");
+        assert!(launch.contains("680 ms–730 ms"), "{launch}");
+        assert!(!line(M::Installed).contains("overlap"));
+    }
 
     #[test]
     fn small_sizes_remain_distinct_on_cards_badges_and_in_tables() {

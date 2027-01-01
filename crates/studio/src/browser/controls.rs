@@ -206,14 +206,14 @@ impl<T> std::fmt::Display for Item<T> {
     }
 }
 
-pub(super) fn picker<T: Clone + PartialEq + 'static>(
+pub(crate) fn picker<T: Clone + PartialEq + 'static, M: Clone + 'static>(
     ui: Ui,
     options: Vec<(T, String)>,
     selected: T,
-    on_selected: impl Fn(T) -> Message + 'static,
+    on_selected: impl Fn(T) -> M + 'static,
     width: Length,
     focused: bool,
-) -> View<'static> {
+) -> iced::Element<'static, M> {
     let options = options
         .into_iter()
         .map(|(v, s)| Item(v, s))

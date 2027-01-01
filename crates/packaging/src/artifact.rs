@@ -53,13 +53,14 @@ fn write_project(project: &Project, out: &Path) -> Result<Export> {
         }
     }
     if let Some(icon) = project.product_icon() {
-        portable::write_new(&out.join("Bloatmark.ico"), icon)?;
+        portable::write_new(&out.join(project.icon_name()), icon)?;
     }
     let xml = format!(
         "<Project Sdk=\"WixToolset.Sdk/{WIX_VERSION}\">\n  <PropertyGroup>\n    <InstallerPlatform>x64</InstallerPlatform>\n    <OutputType>Package</OutputType>\n  </PropertyGroup>\n</Project>\n"
     );
     portable::write_new(&out.join("Package.wixproj"), xml.as_bytes())?;
-    portable::write_new(&out.join("Package.wxs"), project.wix_source().as_bytes())?;
+    let source = project.wix_source(native::code_page(project).id());
+    portable::write_new(&out.join("Package.wxs"), source.as_bytes())?;
     portable::write_new(&out.join(".gitignore"), b"payload/\nbin/\nobj/\n")?;
     let result = Export {
         schema_version: 1,
@@ -122,7 +123,10 @@ fn finish(
     };
     #[cfg(windows)]
     let database_api = {
-        crate::windows::cross_check(&path, &inspection, project.product_icon())?;
+        crate::windows::cross_check(&path, &inspection, project)?;
+        if backend != "wix" {
+            crate::windows::check_summary(&path, project)?;
+        }
         "passed"
     };
     #[cfg(not(windows))]

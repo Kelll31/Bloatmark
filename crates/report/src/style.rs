@@ -3,17 +3,17 @@
 use serde_json::Value;
 use std::{fmt::Write as _, sync::LazyLock};
 
-const TOKENS: &str = include_str!("../../../../assets/ui/tokens.css");
+const TOKENS: &str = include_str!("../../../assets/ui/tokens.css");
 static SPEC: LazyLock<Value> = LazyLock::new(|| {
-    serde_json::from_str(include_str!("../../../../design/tokens.json"))
+    serde_json::from_str(include_str!("../../../design/tokens.json"))
         .expect("checked desktop tokens")
 });
 
-pub(super) fn color(group: &str, role: &str) -> &'static str {
+pub fn color(group: &str, role: &str) -> &'static str {
     SPEC[group][role].as_str().expect("checked palette role")
 }
 
-pub(super) static STYLE: LazyLock<String> = LazyLock::new(|| {
+pub static STYLE: LazyLock<String> = LazyLock::new(|| {
     let mut css = TOKENS.replace("body.light,", "body:has(#theme:checked),body.light,");
     css.push_str("\n:root{");
     for group in ["layout", "dimensions"] {
@@ -183,7 +183,6 @@ footer{padding-block:14px;border-top:1px solid var(--line)}
 .facts dd{color:var(--text);font-size:12px;margin-top:3px}
 .notable{padding:10px 12px;margin:10px 0 0}
 .notable a{display:inline-block;margin:3px 0 5px}
-.notable .warning{margin-bottom:5px}
 .chart-grid{display:grid;gap:14px;grid-template-columns:repeat(3,minmax(0,1fr));margin-bottom:6px}
 .chart-grid figure{padding:6px 0 8px}
 .chart-grid svg{width:100%;display:block;margin-top:8px}

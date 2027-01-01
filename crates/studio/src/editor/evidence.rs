@@ -239,7 +239,7 @@ mod tests {
         evidence.index_ids();
         evidence.filter();
         assert_eq!(evidence.rows, [1]);
-        let mut app = State::new(PathBuf::new());
+        let mut app = State::new(bloatmark_packaging::Stores::chosen(PathBuf::new()));
         app.evidence = Some(Box::new(evidence));
         app.page = Page::Capture;
         app.project.dirty = true;

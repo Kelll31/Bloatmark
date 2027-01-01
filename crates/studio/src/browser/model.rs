@@ -3,7 +3,7 @@
 //! the underlying record array or silently replaces a selected release.
 use bloatmark_core::{
     Change, Comparison, ComparisonRow, DEMO_A, DEMO_B, Kind, Metric, Point, Series, Stats, Status,
-    Unit, compare, pilot,
+    compare, pilot,
     projection::{Catalog, PublicSeries, Publisher},
     summarize,
 };
@@ -617,19 +617,10 @@ fn version_order(a: &str, b: &str) -> std::cmp::Ordering {
     parts(a).cmp(parts(b)).then_with(|| a.cmp(b))
 }
 
-/// CPU uses percentage points. New counters have no percentage baseline.
+/// Unranked rows stay in the table, after every supported change.
 fn magnitude(cmp: &Comparison, k: Metric) -> f64 {
     cmp.metrics
         .get(&k)
-        .and_then(|row| row.percent.filter(|_| row.unit != Unit::BasisPoints))
-        .map(f64::abs)
+        .and_then(|row| row.rank())
         .unwrap_or(-1.)
-}
-
-pub(super) fn highlight(cmp: &Comparison) -> Option<Metric> {
-    cmp.metrics
-        .keys()
-        .copied()
-        .filter(|&metric| magnitude(cmp, metric) > 0.)
-        .max_by(|a, b| magnitude(cmp, *a).total_cmp(&magnitude(cmp, *b)))
 }

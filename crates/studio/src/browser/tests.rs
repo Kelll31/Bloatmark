@@ -152,6 +152,7 @@ fn bundled_pair_matches_core_data_and_keeps_each_workspace_separate() {
             actual.base.n >= 3 && actual.candidate.n >= 3
         );
     }
+    assert_eq!(cmp.leading_change(), Some(Metric::Download));
     let reverse = state
         .key(&Key::Character("x".into()), Modifiers::default(), ui())
         .unwrap();
@@ -162,6 +163,12 @@ fn bundled_pair_matches_core_data_and_keeps_each_workspace_separate() {
         reversed.metrics[&Metric::Download].delta,
         expected.metrics[&Metric::Download].delta.map(|n| -n)
     );
+    assert_eq!(reversed.leading_change(), Some(Metric::Download));
+    dispatch(&mut state, M::Changes(Changes::Largest));
+    let ranked = state.data().metric_keys();
+    assert_eq!(ranked[..2], [Metric::Download, Metric::Installed]);
+    assert_eq!(ranked.len(), model::PILOT_METRICS.len());
+    dispatch(&mut state, M::Changes(Changes::All));
     dispatch(&mut state, M::Report(1));
     assert_eq!(state.data().active().unwrap().series, pair[1]);
     key(&mut state, Named::End);
@@ -265,7 +272,7 @@ fn search_preserves_pinned_versions_and_handles_missing_data() {
             .values()
             .all(|r| r.delta.is_none() && r.percent.is_none())
     );
-    assert!(model::highlight(cmp).is_none());
+    assert!(cmp.leading_change().is_none());
     let _ = app.view(ui(), Route::Compare);
 }
 
@@ -352,7 +359,7 @@ fn filters_changes_without_ranking_missing_values_or_cpu_against_percentage_grow
     let sorted = demo.metric_keys();
     assert_eq!(sorted[0], Metric::Installed);
     assert_eq!(
-        model::highlight(demo.comparison.as_ref().unwrap()),
+        demo.comparison.as_ref().unwrap().leading_change(),
         Some(Metric::Installed)
     );
     assert!(
@@ -667,6 +674,11 @@ fn pilot_method_and_sources_are_localized_in_each_shipping_language() {
     for lang in [Lang::En, Lang::Ru, Lang::Es] {
         assert!(!lang.missing().any(|key| key.starts_with("browser_pilot_")));
         assert!(lang.t("browser_pilot_open").contains("7-Zip"));
+        // Windows encrypted the disk during every pilot launch. Say so in the
+        // comparison window and in the offline report.
+        for key in ["browser_pilot_limits", "report_pilot_scope"] {
+            assert!(lang.t(key).contains("BitLocker"), "{lang:?} {key}");
+        }
         for key in model::PILOT_METRICS {
             assert_ne!(format::definition(key, lang, true), "[missing]");
             assert_ne!(format::source(key, lang, true), "[missing]");
@@ -830,6 +842,19 @@ fn catalog_search_benchmark() {
         "1,000 synthetic versions · index {indexing:?}, 1,000 searches p50 {:?}, p95 {:?}, maximum {:?}",
         elapsed[499], elapsed[949], elapsed[999]
     );
+}
+
+#[test]
+fn overlapping_change_is_neutral_for_every_source() {
+    let ui = ui();
+    let mut row =
+        State::new(vec![], None).demo.comparison.unwrap().metrics[&Metric::Resident].clone();
+    row.delta = Some(8.);
+    row.change = bloatmark_core::Change::Increased;
+    row.ranges_overlap = false;
+    assert_eq!(super::compare::change_color(ui, Some(&row)), ui.p.coral);
+    row.ranges_overlap = true;
+    assert_eq!(super::compare::change_color(ui, Some(&row)), ui.p.text);
 }
 
 #[test]

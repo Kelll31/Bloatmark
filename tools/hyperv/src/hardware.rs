@@ -1,7 +1,8 @@
-//! This phase creates only two powered-off Gen2 devices. No installer is
+//! This phase creates only powered-off Gen2 devices. No installer is
 //! attached, and Windows is never applied or booted during hardware creation.
-use crate::inputs::{Plan, regular};
+use crate::inputs::regular;
 use crate::platform::{cmd, q, quote};
+use crate::trial::Inputs;
 use crate::{Audit, Result, ensure, write_new};
 use std::fs;
 use uuid::Uuid;
@@ -49,18 +50,16 @@ fn prefix(a: &Audit, kind: &str) -> Result<String> {
         quote(&format!("BloatmarkLab/{}/hardware", a.owner))
     ))
 }
-pub(crate) fn create(a: &Audit, plan: &Plan) -> Result<()> {
-    for pair in &plan.pairs {
-        let dir = a.root.join(pair.name);
+pub(crate) fn create(a: &Audit, plan: &impl Inputs) -> Result<()> {
+    for trial in plan.trials() {
+        let kind = trial.name();
+        let dir = a.root.join(kind);
         fs::create_dir(&dir)?;
-        let p = prefix(a, pair.name)?;
+        let p = prefix(a, kind)?;
         let uid = Uuid::parse_str(&cmd(&format!("{p}{CREATE}"))?)?;
         ensure(!uid.is_nil(), "empty Hyper-V ID")?;
         write_new(&dir.join("created.id"), uid.to_string().as_bytes())?;
-        a.note(&format!(
-            "Created empty {} ({uid})",
-            name(a.owner, pair.name)
-        ))?;
+        a.note(&format!("Created empty {} ({uid})", name(a.owner, kind)))?;
         let description = cmd(&format!(
             r#"
 {p}
@@ -78,11 +77,11 @@ $id=[guid]'{uid}'
         write_new(&dir.join("hardware.json"), description.as_bytes())?;
         a.note(&format!(
             "Checked {} hardware, no network, disk or media attached",
-            pair.name
+            kind
         ))?;
     }
     write_new(&a.root.join("hardware.pin"), plan.pin()?.as_bytes())?;
-    a.note("Both powered-off hardware profiles are ready")
+    a.note("All powered-off hardware profiles are ready")
 }
 pub(crate) fn identity(a: &Audit, kind: &str) -> Result<(Uuid, String)> {
     let id_file = a.root.join(kind).join("created.id");
@@ -95,15 +94,16 @@ pub(crate) fn identity(a: &Audit, kind: &str) -> Result<(Uuid, String)> {
         format!("{pre}$id=[guid]'{id}'\n{MATCH_NEW}\n{VERIFY_DEVICE}\n"),
     ))
 }
-pub(crate) fn verify(a: &Audit, plan: &Plan) -> Result<()> {
+pub(crate) fn verify(a: &Audit, plan: &impl Inputs) -> Result<()> {
     let locked = a.root.join("hardware.pin");
     regular(&locked)?;
     ensure(
         fs::read_to_string(locked)? == plan.pin()?,
         "hardware belongs to another reviewed plan",
     )?;
-    for pair in &plan.pairs {
-        let (_, verify) = identity(a, pair.name)?;
+    for trial in plan.trials() {
+        let kind = trial.name();
+        let (_, verify) = identity(a, kind)?;
         cmd(&verify)?;
     }
     Ok(())

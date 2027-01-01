@@ -1,6 +1,8 @@
+use super::product::labeled;
 use super::widgets::{caps, check, compact, field, meta, path, scroll};
-use super::{Dialog, El, List, Message as M, Page, Pick, State, labels};
+use super::{Dialog, El, Field, List, Message as M, Page, Pick, State, labels};
 use crate::ui::{Kind, Ui};
+use bloatmark_packaging::{Decision, Rejected, msi_version, valid_product_id};
 use iced::widget::{Column, container, mouse_area, opaque, row, space, stack};
 use iced::{Alignment, Border, Color, Fill};
 
@@ -31,7 +33,8 @@ impl State {
                 468
             })
             .max_height(ui.height - 32.)
-            .padding(20);
+            .padding(20)
+            .id(crate::ui::DIALOG);
         let overlay = container(opaque(panel)).center(Fill);
         // Keep the viewport, but never let a click behind a confirmation edit a draft.
         stack![base.map(|_| M::Tick), shade, overlay]
@@ -92,7 +95,7 @@ impl State {
                     )
                     .push(
                         row![
-                            caps(ui, "SHA-256"),
+                            caps(ui, t("studio_source_digest")),
                             compact(
                                 ui,
                                 t("studio_copy"),
@@ -116,7 +119,10 @@ impl State {
                 }
                 content = content.push(buttons(t("editor_save_copy"), Kind::Primary, true));
             }
-            Dialog::Batch(ids) => {
+            Dialog::Rejected(files) => return self.rejected_view(ui, files),
+            Dialog::Skipped(ids) => return self.skipped_view(ui, ids),
+            Dialog::Batch(ids, decision, skipped) => {
+                let include = *decision == Decision::Include;
                 let rows = self.windows.list(ui, List::Batch, ids.len(), |i| {
                     let e = &p.plan.entries[ids[i]];
                     container(
@@ -127,14 +133,39 @@ impl State {
                     .into()
                 });
                 content = content
-                    .push(ui.heading(t("studio_exclude_selected_entries")))
+                    .push(ui.heading(t(if include {
+                        "editor_include_selected"
+                    } else {
+                        "studio_exclude_selected_entries"
+                    })))
                     .push(meta(
                         ui,
-                        format!("{}  {}", t("studio_entries_to_exclude"), ids.len()),
+                        format!(
+                            "{}  {}",
+                            t(if include {
+                                "editor_entries_to_include"
+                            } else {
+                                "studio_entries_to_exclude"
+                            }),
+                            ids.len()
+                        ),
                     ))
-                    .push(container(rows).height((ids.len() as f32 * 38.).min(220.)))
+                    .push(container(rows).height((ids.len() as f32 * 38.).min(220.)));
+                if *skipped > 0 {
+                    content = content.push(
+                        ui.text(format!("{}  {skipped}", t("editor_cannot_include")))
+                            .size(13)
+                            .color(ui.p.gold),
+                    );
+                }
+                let (label, kind) = if include {
+                    ("studio_include", Kind::Primary)
+                } else {
+                    ("studio_exclude", Kind::Danger)
+                };
+                content = content
                     .push(field(ui, t("studio_note_hint"), &self.note, M::Note))
-                    .push(buttons(t("studio_exclude"), Kind::Danger, !ids.is_empty()));
+                    .push(buttons(t(label), kind, !ids.is_empty()));
             }
             Dialog::Reuse(preview) => {
                 let matched = preview.matches.len();
@@ -170,10 +201,13 @@ impl State {
                 if matched == 0 {
                     content = content.push(meta(ui, t("studio_reuse_none")));
                 }
+                if preview.product {
+                    content = content.push(meta(ui, t("editor_reuse_product")));
+                }
                 content = content.push(buttons(
                     t("studio_reuse_decisions"),
                     Kind::Primary,
-                    matched > 0,
+                    matched > 0 || preview.product,
                 ));
             }
             Dialog::Menu => {
@@ -184,6 +218,7 @@ impl State {
                     ("editor_changes", M::Page(Page::Changes)),
                     ("studio_snapshots", M::Page(Page::Capture)),
                     ("studio_history", M::Page(Page::History)),
+                    ("editor_product", M::Page(Page::Product)),
                     ("studio_build_package", M::Page(Page::Build)),
                     ("studio_verification", M::Page(Page::Checks)),
                 ] {
@@ -202,6 +237,7 @@ impl State {
             }
             Dialog::Portable => {
                 let portable = &self.portable;
+                let (id, version) = (portable.app_id.trim(), portable.version.trim());
                 content = content
                     .push(ui.heading(t("studio_new_portable_project")))
                     .push(meta(ui, t("studio_portable_intro")))
@@ -217,11 +253,54 @@ impl State {
                 content = content
                     .push(
                         row![
-                            field(ui, t("studio_product_id"), &portable.app_id, M::Product),
-                            field(ui, t("studio_version"), &portable.version, M::Version)
+                            labeled(
+                                ui,
+                                t("editor_product_name"),
+                                field(ui, "", &portable.name, |v| M::Import(Field::Name, v))
+                            ),
+                            labeled(
+                                ui,
+                                t("editor_publisher"),
+                                field(
+                                    ui,
+                                    t("editor_publisher_example"),
+                                    &portable.publisher,
+                                    |v| M::Import(Field::Publisher, v)
+                                )
+                            )
                         ]
                         .spacing(10),
                     )
+                    .push(
+                        row![
+                            labeled(
+                                ui,
+                                t("studio_product_id"),
+                                field(ui, "my-app", &portable.app_id, |v| {
+                                    M::Import(Field::AppId, v)
+                                })
+                            ),
+                            labeled(
+                                ui,
+                                t("studio_version"),
+                                field(ui, "1.0.0", &portable.version, |v| {
+                                    M::Import(Field::Version, v)
+                                })
+                            )
+                        ]
+                        .spacing(10),
+                    )
+                    .push(meta(ui, t("editor_product_id_hint")).color(
+                        if id.is_empty() || valid_product_id(id) {
+                            ui.p.muted
+                        } else {
+                            ui.p.gold
+                        },
+                    ));
+                if !version.is_empty() && !msi_version(version) {
+                    content = content.push(meta(ui, t("editor_version_hint")).color(ui.p.gold));
+                }
+                content = content
                     .push(
                         row![
                             caps(ui, t("studio_local_object_store")),
@@ -240,7 +319,7 @@ impl State {
                         portable
                             .store
                             .as_ref()
-                            .unwrap_or(&self.store)
+                            .map_or(self.stores.main(), |path| path)
                             .to_string_lossy(),
                     ))
                     .push(check(
@@ -258,8 +337,8 @@ impl State {
                     ));
                 }
                 let enabled = portable.root.is_some()
-                    && !portable.app_id.trim().is_empty()
-                    && !portable.version.trim().is_empty()
+                    && valid_product_id(id)
+                    && msi_version(version)
                     && portable.authorized
                     && (!self.dirty() || portable.discard_previous);
                 content = content.push(buttons(t("studio_create_plan"), Kind::Primary, enabled));
@@ -267,4 +346,109 @@ impl State {
         }
         content.into()
     }
+
+    /// Every file that stopped the import at once, not only the first one.
+    fn rejected_view<'a>(&'a self, ui: Ui, files: &'a [Rejected]) -> El<'a> {
+        let rows = self.windows.list(ui, List::Notes, files.len(), |i| {
+            let file = &files[i];
+            note_row(
+                ui,
+                &bloatmark_packaging::visible(&file.path),
+                labels::rejection(ui.lang, file.reason),
+                ui.p.coral,
+            )
+        });
+        iced::widget::column![
+            ui.heading(ui.t("editor_import_stopped")),
+            meta(
+                ui,
+                format!("{}  {}", ui.t("editor_import_stopped_hint"), files.len())
+            ),
+            container(rows).height((files.len() as f32 * 38.).min(300.)),
+            row![
+                compact(ui, ui.t("studio_dismiss"), Kind::Ghost, Some(M::Dismiss)),
+                space().width(Fill),
+                copy_list(
+                    ui,
+                    files.iter().map(|f| {
+                        let path = bloatmark_packaging::visible(&f.path);
+                        (path, labels::rejection(ui.lang, f.reason))
+                    })
+                ),
+                compact(
+                    ui,
+                    ui.t("editor_back_to_import"),
+                    Kind::Primary,
+                    Some(M::Confirm)
+                )
+            ]
+        ]
+        .spacing(12)
+        .width(Fill)
+        .into()
+    }
+
+    fn skipped_view<'a>(&'a self, ui: Ui, ids: &'a [usize]) -> El<'a> {
+        let rows = self.windows.list(ui, List::Notes, ids.len(), |i| {
+            let entry = &self.project.plan.entries[ids[i]];
+            note_row(
+                ui,
+                entry.target.strip_prefix("app/").unwrap_or(&entry.target),
+                labels::reason(ui.lang, &entry.reason),
+                ui.p.gold,
+            )
+        });
+        iced::widget::column![
+            ui.heading(ui.t("editor_left_out")),
+            meta(
+                ui,
+                format!("{}  {}", ui.t("editor_left_out_hint"), ids.len())
+            ),
+            container(rows).height((ids.len() as f32 * 38.).min(300.)),
+            row![
+                space().width(Fill),
+                copy_list(
+                    ui,
+                    ids.iter().map(|&i| {
+                        let entry = &self.project.plan.entries[i];
+                        (entry.target.clone(), labels::reason(ui.lang, &entry.reason))
+                    })
+                ),
+                compact(
+                    ui,
+                    ui.t("editor_understood"),
+                    Kind::Primary,
+                    Some(M::Dismiss)
+                )
+            ]
+            .spacing(8)
+        ]
+        .spacing(12)
+        .width(Fill)
+        .into()
+    }
+}
+
+/// Rows shorten long paths, so the whole list can be copied.
+fn copy_list<'a, 'b>(ui: Ui, files: impl Iterator<Item = (String, &'b str)>) -> El<'a> {
+    let text = files.fold(String::new(), |text, (path, reason)| {
+        text + &path + "\t" + reason + "\n"
+    });
+    compact(
+        ui,
+        ui.t("editor_copy_list"),
+        Kind::Ghost,
+        Some(M::Copy(text)),
+    )
+}
+
+fn note_row<'a>(ui: Ui, file: &str, reason: &str, color: Color) -> El<'a> {
+    row![
+        ui.text(labels::shorten(file, 34)).size(13).width(Fill),
+        ui.text(reason.to_owned()).size(12).color(color)
+    ]
+    .spacing(10)
+    .align_y(Alignment::Center)
+    .height(Fill)
+    .into()
 }

@@ -54,26 +54,44 @@ fn document(root: &Path, path: &str, expected: Option<&[u8]>) -> Result<String> 
 
 const STUDIO_LINK: &str = r"ProgramData\Microsoft\Windows\Start Menu\Programs\Bloatmark Studio.lnk";
 const CLI_LINK: &str = r"ProgramData\Microsoft\Windows\Start Menu\Programs\Bloatmark.lnk";
-const ALPHA_APP: &str = r"Program Files\Bloatmark";
+const START_MENU: &str = r"ProgramData\Microsoft\Windows\Start Menu\Programs";
+const DESKTOP_APP: &str = r"Program Files\Bloatmark";
 
-fn inspect(root: &Path, reports: &Path, kind: &str) -> Result<Value> {
+/// Installation folder and every Start menu link that must be gone.
+fn installed(kind: &str) -> Result<(String, Vec<String>)> {
+    if let Some(trial) = crate::folder::find(kind) {
+        let links = trial
+            .links()
+            .map(|(name, _)| format!(r"{START_MENU}\{name}.lnk"));
+        return Ok((
+            format!(r"Program Files\{}", trial.directory()),
+            links.into(),
+        ));
+    }
     let (app, link) = match kind {
         "bloatmark" => (r"Program Files\local.bloatmark", CLI_LINK),
-        crate::alpha::INSTALL | crate::alpha::UPGRADE => (ALPHA_APP, CLI_LINK),
         "cedar" => (
             r"Program Files\local.cedar",
             r"ProgramData\Microsoft\Windows\Start Menu\Programs\local.cedar.lnk",
         ),
+        _ if crate::alpha::profile(kind) => (DESKTOP_APP, CLI_LINK),
         _ => return Err("unrecognized fixture".into()),
     };
+    Ok((app.into(), vec![link.into()]))
+}
+
+fn inspect(root: &Path, reports: &Path, kind: &str) -> Result<Value> {
+    let (app, links) = installed(kind)?;
     ensure(
-        !present(root, app, false)?,
+        !present(root, &app, false)?,
         "application directory remained after shutdown",
     )?;
-    ensure(
-        !present(root, link, true)?,
-        "installed shortcut remained after shutdown",
-    )?;
+    for link in links {
+        ensure(
+            !present(root, &link, true)?,
+            "installed shortcut remained after shutdown",
+        )?;
+    }
     let mut data =
         json!({"schema_version":1,"kind":kind,"directory_absent":true,"shortcut_absent":true});
     if crate::alpha::profile(kind) {
@@ -136,8 +154,13 @@ mod tests {
         Ok(())
     }
     #[test]
-    fn alpha_requires_retained_user_data_and_complete_machine_cleanup() -> Result<()> {
-        for kind in [crate::alpha::INSTALL, crate::alpha::UPGRADE] {
+    fn full_app_requires_retained_user_data_and_complete_machine_cleanup() -> Result<()> {
+        for kind in [
+            crate::alpha::INSTALL,
+            crate::alpha::UPGRADE,
+            crate::release::UPGRADE,
+            crate::release::NEXT,
+        ] {
             let disk = tempfile::tempdir()?;
             let root = disk.path();
             let inspect_disk = || inspect(root, root, kind);
@@ -156,8 +179,33 @@ mod tests {
             put(root, BLOATMARK, b"changed")?;
             assert!(inspect_disk().is_err());
             put(root, BLOATMARK, b"saved project")?;
-            fs::create_dir_all(root.join(ALPHA_APP))?;
+            fs::create_dir_all(root.join(DESKTOP_APP))?;
             assert!(inspect_disk().is_err());
+        }
+        Ok(())
+    }
+    #[test]
+    fn a_folder_application_leaves_neither_link_nor_directory() -> Result<()> {
+        for trial in &bloatmark_packaging::folder::TRIALS {
+            let disk = tempfile::tempdir()?;
+            let root = disk.path();
+            put(root, BLOATMARK, b"saved project")?;
+            put(
+                root,
+                "reviewed.sha256",
+                inputs::digest(b"saved project").as_bytes(),
+            )?;
+            let receipt = inspect(root, root, trial.name())?;
+            assert_eq!(receipt["shortcut_absent"], true);
+            assert!(receipt.get("studio_shortcut_absent").is_none());
+            for (name, _) in trial.links() {
+                let link = format!(r"{START_MENU}\{name}.lnk");
+                put(root, &link, b"leftover")?;
+                assert!(inspect(root, root, trial.name()).is_err(), "{name}");
+                fs::remove_file(root.join(link))?;
+            }
+            fs::create_dir_all(root.join("Program Files").join(trial.directory()))?;
+            assert!(inspect(root, root, trial.name()).is_err());
         }
         Ok(())
     }

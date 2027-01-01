@@ -1,6 +1,6 @@
 # Implementation plan and handoff
 
-The local Windows candidate uses the approved landscape interface. Start with [status](STATUS.md), [desktop evidence](UI-ACCEPTANCE.md) and the [Windows runbook](WINDOWS-TESTS.md). Preserve any local work. No remote release or installation has been made.
+The local Windows candidate uses the approved landscape interface. Start with [status](STATUS.md), [desktop evidence](UI-ACCEPTANCE.md) and the [Windows runbook](WINDOWS-TESTS.md). Preserve any local work. The [releases page](https://github.com/Kelll31/Bloatmark/releases) lists the published versions. This checkout can be newer.
 
 | Step | Current result |
 | --- | --- |

@@ -1,7 +1,7 @@
 //! Fixed workload for the Bloatmark lab and alpha packages. The CLI writes the
 //! project as the standard user. The verifier never fabricates a saved plan.
 use super::{Package, Result, STUDIO_EXE, fail, portable, wait_for};
-use crate::{Decision, Plan, release};
+use crate::{Decision, Plan};
 use std::fs::File;
 use std::os::windows::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
@@ -214,16 +214,15 @@ fn verify_study(demo: &Path) -> Result<()> {
 }
 
 pub(super) fn launch(package: &Package, first: bool, reports: &Path) -> Result<()> {
-    let exe = package.fixture.exe();
+    let exe = &package.fixture.exe();
     // For the full release, pin both reviewed images from the digest check
     // through the last UI exit. No path or command comes from the job.
-    let _pins = if package.fixture.alpha() {
-        Some((
-            pin_exe(exe, &package.exe_hash)?,
-            pin_exe(Path::new(STUDIO_EXE), release::STUDIO_SHA256)?,
-        ))
-    } else {
-        None
+    let _pins = match package.contents.release() {
+        Some(release) => Some((
+            pin_exe(exe, release.exe_sha256())?,
+            pin_exe(Path::new(STUDIO_EXE), release.studio_sha256())?,
+        )),
+        None => None,
     };
     let work = profile()?;
     if first {
@@ -237,9 +236,15 @@ pub(super) fn launch(package: &Package, first: bool, reports: &Path) -> Result<(
         command(exe, &work).args(["demo", "--out"]).arg(&demo),
         "demo",
     )?;
-    // The pinned Alpha 1 and earlier lab CLIs only have the original demo.
-    // Newer CLIs keep packaging practice separate from the measured pair.
-    let demo = if !package.fixture.alpha() && !demo.join("plan.json").try_exists()? {
+    // Alpha 1 and the earlier lab CLIs only have the original demo, which
+    // includes a plan. Newer CLIs keep packaging practice separate from the
+    // measured pair, and `verify_study` refuses a plan next to it. A package
+    // with a single executable does not say which generation it is.
+    let original = match package.contents.release() {
+        Some(release) => release.original_demo(),
+        None => demo.join("plan.json").try_exists()?,
+    };
+    let demo = if !original {
         verify_study(&demo)?;
         let training = work.join(if first {
             "baseline-training"
@@ -292,7 +297,7 @@ pub(super) fn launch(package: &Package, first: bool, reports: &Path) -> Result<(
     }
     let mut child = command(exe, &work).args(["index", "open"]).spawn()?;
     desktop(&mut child, Screen::Index)?;
-    if package.fixture.alpha() {
+    if package.fixture.desktop() {
         check_project(reports)?;
         let mut studio = command(Path::new(STUDIO_EXE), &work)
             .arg(work.join(SAVED))

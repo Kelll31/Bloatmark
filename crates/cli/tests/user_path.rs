@@ -9,6 +9,8 @@ fn run(cwd: &Path, cmd: &[&str], expected: i32) -> Value {
         .args(cmd)
         .arg("--json")
         .current_dir(cwd)
+        // The default object store lives in the profile. Tests get their own.
+        .env("LOCALAPPDATA", cwd.join("profile"))
         .output()
         .unwrap();
     let stdout = String::from_utf8_lossy(&output.stdout);
@@ -301,6 +303,15 @@ fn default_demo_never_substitutes_training_data_or_imports_a_pilot() {
                 assert!(html.contains(lang.t("report_pilot_scope")));
                 assert!(html.contains(lang.t("report_pilot_runs")));
                 assert!(html.contains(&pilot::launch_ranges(&expected, lang).unwrap()));
+                // Both launch ranges overlap. The headline must not turn the
+                // unsupported -80% / +393% median ratio into a finding.
+                let lead = html
+                    .split_once(r#"<aside class="notable">"#)
+                    .and_then(|(_, rest)| rest.split_once("</aside>"))
+                    .unwrap()
+                    .0;
+                assert!(lead.contains("#detail-download_bytes"), "{lead}");
+                assert!(!lead.contains("first_launch_ms"), "{lead}");
                 assert!(html.contains("WM_NULL") && html.contains("PrivateWorkingSetSize"));
                 assert!(
                     html.contains(&left.artifact_sha256) && html.contains(&right.artifact_sha256)
@@ -427,6 +438,8 @@ fn approved_portable_to_inspected_build_and_failed_verification() {
         "local.help",
         "--version",
         "1.0.0",
+        "--publisher",
+        "Test",
         "--out",
         "draft.json",
     ];
@@ -508,6 +521,239 @@ fn approved_portable_to_inspected_build_and_failed_verification() {
         .output()
         .unwrap();
     assert!(!failure.status.success());
+}
+
+#[test]
+fn cyrillic_folder_becomes_an_msi_with_product_data_and_shortcuts() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = dir.path();
+    let input = p.join("Мой редактор");
+    fs::create_dir_all(input.join("Данные")).unwrap();
+    fs::write(input.join("Мой редактор (x64)+.exe"), b"main").unwrap();
+    fs::write(input.join("Second Tool.exe"), b"second").unwrap();
+    fs::write(input.join("Данные/Справка по работе.txt"), b"help").unwrap();
+    fs::write(input.join("app.log"), b"private").unwrap();
+    let import = [
+        "package",
+        "portable",
+        "Мой редактор",
+        "--app-id",
+        "local.editor",
+        "--version",
+        "1.0.0",
+        "--name",
+        "Мой редактор",
+        "--authorized",
+        "--out",
+        "draft.json",
+    ];
+    let imported = run(p, &import, 0);
+    assert_eq!(
+        imported["left_out"],
+        json!([{"path": "app/app.log", "reason": "sensitive"}])
+    );
+    assert!(p.join("profile/Bloatmark").is_dir() && !p.join(".bloatmark").exists());
+
+    let pending = |out| {
+        run(
+            p,
+            &[
+                "plan",
+                "decide-pending",
+                "draft.json",
+                "include",
+                "--out",
+                out,
+            ],
+            0,
+        )
+    };
+    assert_eq!(pending("included.json")["left_out"], imported["left_out"]);
+    // The publisher is still missing.
+    run(
+        p,
+        &["package", "build", "included.json", "--out", "blocked"],
+        6,
+    );
+    run(
+        p,
+        &[
+            "plan",
+            "product",
+            "included.json",
+            "--publisher",
+            "ООО «Пример»",
+            "--shortcut",
+            "Редактор|app/Мой редактор (x64)+.exe|--new \"окно\"",
+            "--shortcut",
+            "Second|app/Second Tool.exe",
+            "--out",
+            "ready.json",
+        ],
+        0,
+    );
+    let plan: Value = serde_json::from_slice(&fs::read(p.join("ready.json")).unwrap()).unwrap();
+    assert_eq!(plan["schema_version"], 2);
+    assert_eq!(plan["product"]["name"], "Мой редактор");
+    assert_eq!(plan["shortcuts"].as_array().unwrap().len(), 2);
+    for (plan, replaced) in [("draft.json", true), ("ready.json", false)] {
+        let out = format!("reused-{plan}");
+        let reused = run(
+            p,
+            &["plan", "reapply", plan, "ready.json", "--out", &out],
+            0,
+        );
+        assert_eq!(reused["product_replaced"], replaced, "{plan}");
+    }
+    let log = plan["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["target"] == "app/app.log")
+        .unwrap();
+    assert_eq!(log["decision"], "exclude");
+    let build = run(p, &["package", "build", "ready.json", "--out", "сборка"], 0);
+    assert_eq!(build["status"], "built_unverified");
+    let inspected = run(p, &["package", "inspect", "сборка/package.msi"], 0);
+    assert_eq!(inspected["sha256"], build["sha256"]);
+}
+
+/// Builds a small package from a folder with one file.
+fn built(p: &Path, version: &str, text: &[u8]) -> String {
+    let folder = format!("app-{version}");
+    fs::create_dir(p.join(&folder)).unwrap();
+    fs::write(p.join(&folder).join("Справка.txt"), text).unwrap();
+    let (draft, ready) = (format!("{version}-draft.json"), format!("{version}.json"));
+    let import = ["package", "portable", &folder, "--app-id", "local.tool"];
+    let product = ["--version", version, "--publisher", "Example"];
+    let consent = ["--authorized", "--out", &draft];
+    run(p, &[&import[..], &product, &consent].concat(), 0);
+    let decide = ["plan", "decide-pending", &draft, "include", "--out", &ready];
+    run(p, &decide, 0);
+    let out = format!("build-{version}");
+    run(p, &["package", "build", &ready, "--out", &out], 0);
+    format!("{out}/package.msi")
+}
+
+#[test]
+fn two_packages_are_shown_and_compared_with_a_report() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = dir.path();
+    let old = built(p, "1.0.0", b"one");
+    let new = built(p, "1.1.0", b"second");
+    let shown = run(p, &["package", "show", &old, "--out", "one.html"], 0);
+    assert!(shown.to_string().contains("Справка.txt"));
+    let command = ["package", "compare", &old, &new, "--out", "two.html"];
+    let compared = run(p, &command, 0);
+    assert_eq!(compared["relation"]["outcome"], "replaces");
+    let page = fs::read_to_string(p.join("two.html")).unwrap();
+    assert!(page.contains("Справка.txt") && page.contains("1.1.0"));
+    // A report that exists is never replaced.
+    run(p, &command, 2);
+    assert_eq!(fs::read_to_string(p.join("two.html")).unwrap(), page);
+    fs::write(p.join("text.msi"), b"text").unwrap();
+    run(p, &["package", "show", "text.msi"], 2);
+}
+
+#[test]
+fn a_check_is_prepared_and_its_result_is_reported() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = dir.path();
+    let old = built(p, "1.0.0", b"one");
+    let new = built(p, "1.1.0", b"second");
+    let prepare = ["package", "exam", "prepare", &new, "--previous", &old];
+    let named = ["--name", "tool", "--parameter", "INSTALLLEVEL=3"];
+    let command = [&prepare[..], &named].concat();
+    let ready = run(p, &command, 0);
+    assert_eq!(ready["status"], "prepared");
+    let folder = p.join("out/exam/tool");
+    assert!(folder.join("current").is_dir() && folder.join("previous").is_dir());
+    // A prepared check is never replaced.
+    run(p, &command, 2);
+
+    // Nothing ran yet, and the result has to say so.
+    let guest = |scenario: &str| {
+        serde_json::json!({
+            "scenario":scenario,"report":null,"disk":null,
+            "problem":"the guest did not finish in time"
+        })
+    };
+    let result = serde_json::json!({
+        "schema_version":1,"run_id":"11111111-2222-4333-8444-555555555555",
+        "job":ready["job"],"guests":[guest("clean"),guest("upgrade")]
+    });
+    fs::write(p.join("result.json"), result.to_string()).unwrap();
+    let report = [
+        "package",
+        "exam",
+        "report",
+        "result.json",
+        "--out",
+        "r.html",
+    ];
+    let shown = run(p, &report, 3);
+    assert_eq!(shown["status"], "not_run");
+    let page = fs::read_to_string(p.join("r.html")).unwrap();
+    assert!(page.contains("the guest did not finish in time"));
+    fs::write(p.join("other.json"), "{}").unwrap();
+    run(p, &["package", "exam", "report", "other.json"], 2);
+}
+
+#[test]
+fn a_refused_import_never_writes_the_icon_into_the_program_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = dir.path();
+    fs::create_dir(p.join("input")).unwrap();
+    fs::write(p.join("input/App.exe"), b"main").unwrap();
+    // One 16-byte directory entry and a PNG signature.
+    let mut icon = vec![
+        0, 0, 1, 0, 1, 0, 1, 1, 0, 0, 1, 0, 32, 0, 8, 0, 0, 0, 22, 0, 0, 0,
+    ];
+    icon.extend(b"\x89PNG\r\n\x1a\n");
+    fs::write(p.join("app.ico"), icon).unwrap();
+    let import = |store, code| {
+        let args = [
+            "--store",
+            store,
+            "package",
+            "portable",
+            "input",
+            "--app-id",
+            "local.app",
+            "--version",
+            "1.0.0",
+            "--icon",
+            "app.ico",
+            "--authorized",
+            "--out",
+            "plan.json",
+        ];
+        run(p, &args, code)
+    };
+    import("input/objects", 6);
+    assert_eq!(fs::read_dir(p.join("input")).unwrap().count(), 1);
+    assert!(!p.join("plan.json").exists());
+    import("objects", 0);
+    let plan: Value = serde_json::from_slice(&fs::read(p.join("plan.json")).unwrap()).unwrap();
+    let hash = plan["product"]["icon"].as_str().unwrap();
+    assert!(p.join("objects").join(hash).is_file());
+}
+
+#[test]
+fn compare_explains_a_missing_file_and_a_display_only_study() {
+    let tmp = tempfile::tempdir().unwrap();
+    let p = tmp.path();
+    let missing = run(p, &["compare", "нет.json", "nope.json"], 2);
+    assert_eq!(missing["error"], "File not found: нет.json");
+    let missing = run(p, &["compare", "нет.json", "nope.json", "--lang", "ru"], 2);
+    assert_eq!(missing["error"], "Файл не найден: нет.json");
+    run(p, &["demo", "--out", "seven"], 0);
+    let study = run(p, &["compare", "seven/v1.json", "seven/v2.json"], 2);
+    let reason = study["error"].as_str().unwrap();
+    assert!(
+        reason.contains("seven/v1.json") && reason.contains("report"),
+        "{reason}"
+    );
 }
 
 #[test]
@@ -743,6 +989,18 @@ fn language_choices_change_display_without_changing_json_data() {
             message.contains(l.t("cli_package_verify")) && message.contains(l.t("cli_options")),
             "{message}"
         );
+        for command in ["show", "compare"] {
+            let help = std::process::Command::new(env!("CARGO_BIN_EXE_bloatmark"))
+                .args(["package", command, "--lang", l.code(), "--help"])
+                .output()
+                .unwrap();
+            let message = String::from_utf8(help.stdout).unwrap();
+            let words = message.split_whitespace().collect::<Vec<_>>().join(" ");
+            assert!(
+                words.contains("--out <FILE>") && words.contains(l.t("cli_arg_html_out")),
+                "{message}"
+            );
+        }
     }
     run(dir, &["languages", "--lang", "invalid/path"], 2);
 }

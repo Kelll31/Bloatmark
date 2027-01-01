@@ -4,6 +4,9 @@ use super::{Project, Value, mismatch, portable};
 use crate::Result;
 use std::collections::BTreeMap;
 
+/// Width of the File.Language column.
+const MAX_LANGUAGES: usize = 20;
+
 pub(super) struct Columns {
     pub(super) by_id: BTreeMap<String, (Value, Value)>,
     pub(super) attributes: i32,
@@ -95,6 +98,7 @@ pub(super) fn columns(p: &Project, package: Option<&str>) -> Result<Columns> {
     let policy = template(p, package);
     let mut by_id = BTreeMap::new();
     for file in &p.files {
+        let named = |e: crate::Error| mismatch(&format!("{}: {e}", file.target));
         if portable::digest(&file.bytes) != file.digest {
             return Err(mismatch("payload changed before reading its version"));
         }
@@ -102,10 +106,10 @@ pub(super) fn columns(p: &Project, package: Option<&str>) -> Result<Columns> {
             (Value::Null, Value::Null)
         } else {
             #[cfg(windows)]
-            let info = super::file_version::read(&file.bytes)?;
+            let info = super::file_version::read(&file.bytes).map_err(named)?;
             #[cfg(not(windows))]
-            let info = super::pe::read(&file.bytes)?;
-            values(info)?
+            let info = super::pe::read(&file.bytes).map_err(named)?;
+            values(info).map_err(named)?
         };
         by_id.insert(file.id.clone(), pair);
     }
@@ -115,6 +119,16 @@ pub(super) fn columns(p: &Project, package: Option<&str>) -> Result<Columns> {
     })
 }
 
+/// File.Language holds 20 characters. A longer list keeps its first whole
+/// identifiers, and the version still decides which file is newer.
+pub(super) fn fitting(languages: &str) -> &str {
+    if languages.len() <= MAX_LANGUAGES {
+        return languages;
+    }
+    let end = languages[..=MAX_LANGUAGES].rfind(',').unwrap_or_default();
+    &languages[..end]
+}
+
 fn values(info: Option<(String, String)>) -> Result<(Value, Value)> {
     let Some((version, language)) = info else {
         return Ok((Value::Null, Value::Null));
@@ -122,15 +136,13 @@ fn values(info: Option<(String, String)>) -> Result<(Value, Value)> {
     let number = |s: &str| s.parse::<u16>().is_ok_and(|v| v.to_string() == s);
     if version.split('.').count() != 4
         || !version.split('.').all(number)
-        || language.len() > 20
         || (!language.is_empty() && !language.split(',').all(number))
     {
         return Err(mismatch("invalid MSI file version or language list"));
     }
-    let language = if language.is_empty() {
-        Value::Null
-    } else {
-        Value::Str(language)
+    let language = match fitting(&language) {
+        "" => Value::Null,
+        languages => Value::Str(languages.into()),
     };
     Ok((Value::Str(version), language))
 }
@@ -173,7 +185,24 @@ mod tests {
     }
 
     #[test]
-    fn version_and_language_fields_are_numeric_and_never_truncated() {
+    fn a_long_language_list_keeps_whole_identifiers() {
+        let read = |text: &str| values(Some(("1.2.3.4".into(), text.into()))).unwrap().1;
+        assert_eq!(
+            read("1040,1036,1031,1033"),
+            Value::Str("1040,1036,1031,1033".into())
+        );
+        assert_eq!(
+            read("1041,1040,1036,1031,1033"),
+            Value::Str("1041,1040,1036,1031".into())
+        );
+        assert_eq!(
+            read("9,1040,1036,1031,1033"),
+            Value::Str("9,1040,1036,1031".into())
+        );
+    }
+
+    #[test]
+    fn version_and_language_fields_are_numeric() {
         assert_eq!(values(None).unwrap(), (Value::Null, Value::Null));
         assert_eq!(
             values(Some(("1.2.3.4".into(), String::new()))).unwrap(),
@@ -183,7 +212,7 @@ mod tests {
             ("1.2.3", "1033"),
             ("1.2.3.65536", "1033"),
             ("1.2.3.4", "1033,"),
-            ("1.2.3.4", "1033,1034,1035,1036,1037"),
+            ("1.2.3.4", "1033,1034,1035,1036,1037,x"),
         ] {
             assert!(values(Some((ver.into(), lang.into()))).is_err());
         }

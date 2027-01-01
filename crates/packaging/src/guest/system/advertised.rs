@@ -3,6 +3,7 @@
 //! Create a separate STA for this read, without resolving or executing a link.
 mod compact;
 use super::{Result, fail, portable, string, wide};
+use crate::guest::fixture::Link;
 use std::os::windows::fs::OpenOptionsExt;
 use std::path::Path;
 use windows_sys::Win32::Storage::FileSystem::{FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_READ};
@@ -10,6 +11,8 @@ use windows_sys::Win32::System::ApplicationInstallationAndServicing::{
     INSTALLSTATE_LOCAL, MsiGetComponentPathW, MsiGetShortcutTargetW,
 };
 use windows_sys::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
+
+const MAX_LINK: u64 = 64 * 1024;
 
 struct Apartment;
 impl Drop for Apartment {
@@ -102,13 +105,70 @@ fn compact_target<'a>(
     Ok(None)
 }
 
+/// Arguments stored in a link. After the fixed header come an optional
+/// item list and location block, then counted UTF-16 strings in fixed order.
+fn arguments(link: &[u8]) -> Option<String> {
+    const HEADER: usize = 76;
+    const TARGET: u32 = 0x01;
+    const LOCATION: u32 = 0x02;
+    const ARGUMENTS: u32 = 0x20;
+    const UNICODE: u32 = 0x80;
+    let word = |at: usize| {
+        Some(usize::from(u16::from_le_bytes(
+            link.get(at..at + 2)?.try_into().ok()?,
+        )))
+    };
+    let flags = u32::from_le_bytes(link.get(20..24)?.try_into().ok()?);
+    if flags & ARGUMENTS == 0 {
+        return Some(String::new());
+    }
+    if flags & UNICODE == 0 {
+        return None;
+    }
+    let mut at = HEADER;
+    if flags & TARGET != 0 {
+        at += 2 + word(at)?;
+    }
+    if flags & LOCATION != 0 {
+        let size = u32::from_le_bytes(link.get(at..at + 4)?.try_into().ok()?);
+        at = at.checked_add(size as usize)?;
+    }
+    // Description, relative path and working directory precede the arguments.
+    for flag in [0x04, 0x08, 0x10] {
+        if flags & flag != 0 {
+            at += 2 + word(at)? * 2;
+        }
+    }
+    let end = at + 2 + word(at)? * 2;
+    let units: Vec<_> = link
+        .get(at + 2..end)?
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|unit| u16::from_le_bytes(*unit))
+        .collect();
+    String::from_utf16(&units).ok()
+}
+
+fn check_arguments(link: &[u8], expected: &str) -> Result<()> {
+    let actual = arguments(link).ok_or_else(|| fail("truncated Start menu shortcut"))?;
+    if actual != expected {
+        return Err(fail("shortcut arguments differ from the approved plan"));
+    }
+    Ok(())
+}
+
 pub(in crate::guest) fn check(
-    path: &str,
+    link: &Link,
     product: &str,
     expected: &str,
-    exe: &Path,
     singleton: bool,
 ) -> Result<()> {
+    let exe = link.exe.as_path();
+    let path = link
+        .path
+        .to_str()
+        .ok_or_else(|| fail("invalid shortcut path"))?;
     let file = Path::new(path);
     portable::check_path(file)?;
     if !file.is_file() {
@@ -122,6 +182,7 @@ pub(in crate::guest) fn check(
         .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
         .open(file)?;
     portable::check_path(file)?;
+    check_arguments(&portable::read_local(file, MAX_LINK)?, link.arguments)?;
     in_sta(|| {
         identity(path, product, expected, singleton.then_some(exe))?;
         let mut value = [0u16; 1024];
@@ -178,6 +239,34 @@ mod tests {
         }
         data
     }
+    fn link(path: &Path) -> Link {
+        Link {
+            path: path.to_owned(),
+            exe: "x".into(),
+            arguments: "",
+        }
+    }
+
+    #[test]
+    fn arguments_must_be_flagged_and_match_exactly() {
+        let mut data = synthetic();
+        assert!(check_arguments(&data, "").is_ok());
+        assert!(check_arguments(&data, "index open").is_err());
+        let text: Vec<u16> = "index open".encode_utf16().collect();
+        let count = (text.len() as u16).to_le_bytes();
+        let field = count
+            .into_iter()
+            .chain(text.into_iter().flat_map(u16::to_le_bytes));
+        data.splice(76..76, field); // strings follow the header
+        data[20..24].copy_from_slice(&0x10a0u32.to_le_bytes());
+        assert!(check_arguments(&data, "index open").is_ok());
+        assert!(check_arguments(&data, "index").is_err());
+        // Arguments nobody approved are refused as well.
+        assert!(check_arguments(&data, "").is_err());
+        assert!(check_arguments(&data[..22], "").is_err());
+        assert!(check_arguments(&data[..90], "index open").is_err());
+    }
+
     #[test]
     fn advertised_identity_is_read_in_an_sta_even_with_an_mta_caller() -> Result<()> {
         let dir = tempfile::tempdir()?;
@@ -187,7 +276,7 @@ mod tests {
         // Exercise the file sharing used in production. This synthetic link is
         // recognized, but the deliberately unregistered component is not local.
         assert!(
-            check(path, TEST_GUID, TEST_GUID, Path::new("x"), false)
+            check(&link(&file), TEST_GUID, TEST_GUID, false)
                 .unwrap_err()
                 .to_string()
                 .contains("not installed locally")
@@ -253,7 +342,7 @@ mod tests {
         let dir = tempfile::tempdir()?;
         let file = dir.path().join("missing.lnk");
         let path = file.to_str().unwrap();
-        assert!(check(path, TEST_GUID, TEST_GUID, Path::new("x"), false).is_err());
+        assert!(check(&link(&file), TEST_GUID, TEST_GUID, false).is_err());
         let mut corrupt = synthetic();
         corrupt[20..24].copy_from_slice(&0x80u32.to_le_bytes());
         corrupt.truncate(80);

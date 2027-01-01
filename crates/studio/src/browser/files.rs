@@ -1,6 +1,7 @@
 //! The export carries only the public projection and statistics computed
 //! from it. A folder picker avoids accidentally replacing an existing report.
 use super::model::{Collection, PILOT_METRICS};
+use crate::picker;
 use bloatmark_core::{Kind, Metric, pilot, projection::PublicSeries, summarize};
 use serde_json::json;
 use std::io::Write;
@@ -65,14 +66,10 @@ pub(super) fn export(series: &PublicSeries, parent: &Path) -> Result<String, ()>
 }
 
 pub(super) async fn save(series: PublicSeries, title: &'static str) -> Result<Option<String>, ()> {
-    let Some(folder) = rfd::AsyncFileDialog::new()
-        .set_title(title)
-        .pick_folder()
-        .await
-    else {
+    let Some(folder) = picker::folder_async(title).await else {
         return Ok(None);
     };
-    export(&series, folder.path()).map(Some)
+    export(&series, &folder).map(Some)
 }
 
 pub(super) async fn load(
@@ -83,14 +80,10 @@ pub(super) async fn load(
     let path = match path {
         Some(path) => path,
         None => {
-            let Some(folder) = rfd::AsyncFileDialog::new()
-                .set_title(title)
-                .pick_folder()
-                .await
-            else {
+            let Some(folder) = picker::folder_async(title).await else {
                 return Ok(None);
             };
-            folder.path().to_owned()
+            folder
         }
     };
     let rows = loader(&path).map_err(|_| ())?;

@@ -1,6 +1,6 @@
 //! Opt-in local deployment material. No signing, tenants or assignments.
 use crate::{
-    Error, Plan, Result, native, portable,
+    Error, Plan, Result, names, native, portable,
     project::{PUBLISHER, Project, bloatmark_example},
 };
 use serde::{Deserialize, Serialize};
@@ -248,12 +248,14 @@ fn logo(size: u32, branded: bool) -> Result<Vec<u8>> {
 fn manifest(project: &Project, executable: &str) -> String {
     let name = &project.app_id;
     let version = &project.version;
-    let (display_name, background) = if bloatmark_example(name, executable) {
-        ("Bloatmark", "#091820")
+    let background = if project.details.is_none() && bloatmark_example(name, executable) {
+        "#091820"
     } else {
-        (name.as_str(), "transparent")
+        "transparent"
     };
-    let executable = executable.replace('/', "\\");
+    let display_name = names::xml(project.display_name());
+    let publisher = names::xml(project.manufacturer());
+    let executable = names::xml(&executable.replace('/', "\\"));
     format!(
         r#"<?xml version="1.0" encoding="utf-8"?>
 <Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
@@ -263,7 +265,7 @@ fn manifest(project: &Project, executable: &str) -> String {
   <Identity Name="{name}" Publisher="CN={PUBLISHER}" Version="{version}.0" ProcessorArchitecture="x64" />
   <Properties>
     <DisplayName>{display_name}</DisplayName>
-    <PublisherDisplayName>{PUBLISHER}</PublisherDisplayName>
+    <PublisherDisplayName>{publisher}</PublisherDisplayName>
     <Logo>Assets\Store.png</Logo>
   </Properties>
   <Dependencies>
@@ -284,7 +286,13 @@ fn manifest(project: &Project, executable: &str) -> String {
 
 pub fn export_msix(plan: &Plan, store: &Path, out: &Path, executable: &str) -> Result<Msix> {
     let project = Project::resolve(plan, store)?;
-    if project.registry_guid.is_some() || project.has_shortcut() {
+    // The MSIX entry itself opens the chosen program from the Start menu.
+    let reproduced = project.details.is_some()
+        && project
+            .links()
+            .iter()
+            .all(|link| link.file.target == executable && link.arguments.is_empty());
+    if project.registry_guid.is_some() || (project.has_shortcut() && !reproduced) {
         return Err(Error::Blocked(
             "MSIX does not reproduce the optional MSI menu or registry settings".into(),
         ));
@@ -317,7 +325,7 @@ pub fn export_msix(plan: &Plan, store: &Path, out: &Path, executable: &str) -> R
     portable::new_dir(&layout)?;
     let assets = layout.join("Assets");
     portable::new_dir(&assets)?;
-    let branded = bloatmark_example(&project.app_id, executable);
+    let branded = project.details.is_none() && bloatmark_example(&project.app_id, executable);
     for (name, size) in LOGOS {
         portable::write_new(&assets.join(name), &logo(size, branded)?)?;
     }

@@ -25,13 +25,19 @@ Use ordinary files with a single link, no redirected paths and no shared folders
 | `bloatmark-lab-session.exe` | The runner from `target/hyperv-session/release` |
 | `bloatmark-verify-guest.exe` | The verifier pinned by `agent_sha256` |
 | `guest.toml` | Schema 1, purpose `verification`, owner and VM UUIDs, image and agent digests, two distinct Cedar executable digests for either product |
-| `kind.txt` | One ASCII line, `cedar` or `bloatmark` |
+| `kind.txt` | One ASCII line, `cedar`, `bloatmark`, `alpha-install`, `alpha-upgrade`, `release-upgrade`, `release-next`, `folder-cyrillic` or `folder-mixed` |
 | `reader.txt` | One-use guest-only credential, 30–45 printable non-space ASCII bytes without BOM. An optional final LF or CRLF is accepted |
-| `verification/job.json` | Schema 1 with `baseline_sha256` and `candidate_sha256`. Only the Bloatmark job also requires `baseline_exe_sha256` and `candidate_exe_sha256` |
-| `verification/baseline.msi`, `verification/candidate.msi` | Distinct approved packages matching the job, Cedar 1.0.0 → 1.1.0 or Bloatmark 0.1.0 → 0.1.1 |
+| `verification/job.json` | Schema 1 with `baseline_sha256` and `candidate_sha256`. The Bloatmark, alpha and folder jobs also require `baseline_exe_sha256` and `candidate_exe_sha256`. Release jobs use [file list digests](#release-jobs) instead |
+| `verification/baseline.msi`, `verification/candidate.msi` | Distinct approved packages matching the job, for example Cedar 1.0.0 → 1.1.0 or Bloatmark 0.1.0 → 0.1.1 |
 | `verification/logs`, `verification/reports` | Empty directories with the permissions below |
 
 All SHA-256 values use 64 lowercase hexadecimal characters. Grant the standard account read and execute access to the runner, verifier, inputs and their directories. Keep them administrator controlled. On `reader.txt` and `verification/logs` use exactly two explicit full-control allow entries for SYSTEM and BUILTIN\Administrators. The logs entries must apply to the folder and inherit onto children. Allow BmReader to read reports, create files in the reports directory and modify its own files. Administrators and SYSTEM must retain access to all reports. The runner never changes those ACLs.
+
+## Release jobs
+
+`release-upgrade` installs the published Alpha 1 and upgrades it to the current release. `release-next` installs the current release and upgrades it to a private build of the next prerelease. Their `job.json` has exactly five fields: `schema_version`, `baseline_sha256`, `candidate_sha256`, `baseline_sums_sha256` and `candidate_sums_sha256`. The last two are the SHA-256 digests of each release's `SHA256SUMS` file, which covers the executables.
+
+The direction is fixed. The baseline list of `release-upgrade` must be the published Alpha 1 list. `release-next` refuses that list on either side. Both digests must differ. A release job with executable digests is refused, and so is any other job with file list digests. The six stages, 12 checks and accounts are the same as for the alpha kinds.
 
 ## Temporary reader access
 

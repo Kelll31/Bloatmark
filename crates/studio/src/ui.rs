@@ -35,6 +35,8 @@ const fn rgb(n: u32) -> Color {
 
 include!(concat!(env!("OUT_DIR"), "/tokens.rs"));
 
+/// Id of the panel of any open dialog.
+pub(crate) const DIALOG: &str = "dialog";
 pub const INTER: Font = Font::with_name(INTER_FAMILY);
 pub const BOLD: Font = Font {
     weight: font::Weight::Bold,

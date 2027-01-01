@@ -71,6 +71,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3b5a669bcc736fea33ebf6dd91582933f8a3a409fec6b08e0a36d401736a86a6"
 
 [[package]]
+name = "bloatmark-core"
+version = "0.1.0-alpha.2"
+dependencies = [
+ "bloatmark-i18n",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror",
+ "time",
+ "toml",
+]
+
+[[package]]
 name = "bloatmark-hyperv"
 version = "0.1.0"
 dependencies = [
@@ -86,8 +99,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "bloatmark-i18n"
+version = "0.1.0-alpha.2"
+dependencies = [
+ "toml",
+]
+
+[[package]]
 name = "bloatmark-lab"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 dependencies = [
  "clap",
  "serde",
@@ -103,10 +123,12 @@ dependencies = [
 
 [[package]]
 name = "bloatmark-packaging"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 dependencies = [
+ "bloatmark-core",
  "bloatmark-lab",
  "cab",
+ "cfb",
  "msi",
  "png",
  "serde",

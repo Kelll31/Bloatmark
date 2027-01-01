@@ -3,6 +3,7 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
 use bloatmark_i18n::Lang;
+use bloatmark_packaging::Stores;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -22,7 +23,7 @@ fn usage(lang: Lang) -> String {
 #[derive(Debug)]
 struct Options {
     plan: Option<PathBuf>,
-    store: PathBuf,
+    stores: Stores,
     lang: Lang,
 }
 
@@ -60,7 +61,7 @@ impl Options {
         }
         Ok(Some(Self {
             plan: path,
-            store: store.unwrap_or_else(|| root.join(".bloatmark/objects")),
+            stores: Stores::resolve(store, root),
             lang: lang.unwrap_or(default),
         }))
     }
@@ -87,7 +88,7 @@ fn main() -> ExitCode {
     match Options::parse(root, std::env::args_os().skip(1), preferred) {
         Ok(Some(opts)) => {
             if let Err(e) =
-                bloatmark_studio::open_standalone(opts.plan.as_deref(), opts.lang, &opts.store)
+                bloatmark_studio::open_standalone(opts.plan.as_deref(), opts.lang, opts.stores)
             {
                 message(rfd::MessageLevel::Error, &e);
                 return ExitCode::FAILURE;
@@ -112,7 +113,7 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(defaults.plan, None);
-        assert_eq!(defaults.store, root.join(".bloatmark/objects"));
+        assert_eq!(defaults.stores, Stores::resolve(None, root));
         assert_eq!(defaults.lang, Lang::Ru);
     }
     #[test]
@@ -126,7 +127,7 @@ mod tests {
         assert_eq!(custom.lang, Lang::Ru);
         assert_eq!(parse(&["--lang", "es"]).unwrap().unwrap().lang, Lang::Es);
         assert_eq!(custom.plan.as_deref(), Some(Path::new("Мой план.json")));
-        assert_eq!(custom.store, Path::new("my objects"));
+        assert_eq!(custom.stores, Stores::chosen("my objects".into()));
         assert!(parse(&["--lang", "invalid!"]).is_err());
         assert!(parse(&["a.json", "b.json"]).is_err());
         assert!(parse(&["--store"]).is_err());

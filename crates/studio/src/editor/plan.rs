@@ -13,6 +13,7 @@ impl State {
             Page::Changes => self.changes(ui),
             Page::History => self.history(ui),
             Page::Capture => self.snapshots(ui),
+            Page::Product => self.product_page(ui),
             Page::Build => self.build(ui),
             Page::Checks => self.checks(ui),
         };
@@ -57,7 +58,11 @@ impl State {
         let name = if demo && plan.app_id == "demo.cedar" {
             "Cedar"
         } else {
-            &plan.app_id
+            plan.product
+                .as_ref()
+                .map(|product| product.name.as_str())
+                .filter(|name| !name.trim().is_empty())
+                .unwrap_or(&plan.app_id)
         };
         let icon = container(ui.icon(
             if demo { "tree" } else { "box" },
@@ -259,9 +264,15 @@ impl State {
                     compact(ui, ui.t("studio_clear"), Kind::Ghost, Some(M::ClearMarked)),
                     compact(
                         ui,
+                        ui.t("studio_include"),
+                        Kind::Secondary,
+                        Some(M::DecideMarked(Decision::Include))
+                    ),
+                    compact(
+                        ui,
                         ui.t("studio_exclude"),
                         Kind::Danger,
-                        Some(M::ExcludeMarked)
+                        Some(M::DecideMarked(Decision::Exclude))
                     ),
                 ]
                 .spacing(8)
@@ -398,6 +409,7 @@ impl State {
             .push(ui.rule())
             .push(space().height(6));
         for (icon, label, action) in [
+            ("edit", "editor_product", M::Page(Page::Product)),
             ("notes", "studio_history", M::Page(Page::History)),
             ("pc", "studio_snapshots", M::Page(Page::Capture)),
             ("tick", "studio_verification", M::Page(Page::Checks)),

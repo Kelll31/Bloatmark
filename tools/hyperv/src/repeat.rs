@@ -2,6 +2,7 @@
 //! differencing disks. Old disks and reports stay at their original paths.
 //! The base digest, both run pins, IDs, old attachments and guest profiles
 //! must agree before the host may point either machine at a fresh disk.
+use crate::trial::Inputs;
 use crate::{
     Audit, Result, ensure, exercise_with_profiles,
     inputs::{self, Plan, regular},

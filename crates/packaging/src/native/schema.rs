@@ -37,11 +37,19 @@ fn table(db: &mut Db, name: &str, cols: Vec<Column>, rows: Vec<Vec<Value>>) -> R
 // The long filename grammar also needs a distinct short name. The ordinal,
 // category and tilde (forbidden in imported names) keep each alias unique.
 fn filename(category: char, index: usize, name: &str) -> Value {
-    let ext = name.rsplit_once('.').map(|(_, x)| x).unwrap_or_default();
+    // Short names allow only plain ASCII, whatever the long extension is.
+    let ext: String = name
+        .rsplit_once('.')
+        .map(|(_, ext)| ext)
+        .unwrap_or_default()
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
+        .take(3)
+        .collect();
     let mut alias = format!("{category}~{index:05X}");
     if !ext.is_empty() {
         alias.push('.');
-        alias.push_str(&ext[..ext.len().min(3)].to_ascii_uppercase());
+        alias.push_str(&ext.to_ascii_uppercase());
     }
     text(format!("{alias}|{name}"))
 }
@@ -66,9 +74,12 @@ pub(super) fn write(db: &mut Db, p: &Project, versions: &Columns) -> Result<()> 
             vec![text("SecureCustomProperties"), text("BM_OLDER;BM_NEWER")],
         ],
     )?;
+    for (property, value) in p.web_links() {
+        db.insert_rows(Insert::into("Property").row(vec![text(property), text(value)]))?;
+    }
     if p.product_icon().is_some() {
         db.insert_rows(
-            Insert::into("Property").row(vec![text("ARPPRODUCTICON"), text("Bloatmark.ico")]),
+            Insert::into("Property").row(vec![text("ARPPRODUCTICON"), text(p.icon_name())]),
         )?;
         table(
             db,
@@ -79,7 +90,7 @@ pub(super) fn write(db: &mut Db, p: &Project, versions: &Columns) -> Result<()> 
                     .category(msi::Category::Binary)
                     .binary(),
             ],
-            vec![vec![text("Bloatmark.ico"), Value::Binary]],
+            vec![vec![text(p.icon_name()), Value::Binary]],
         )?;
     }
     table(
@@ -191,7 +202,7 @@ pub(super) fn write(db: &mut Db, p: &Project, versions: &Columns) -> Result<()> 
         vec![vec![
             text("Application"),
             Null,
-            text(p.display_name()),
+            text(p.display_name().chars().take(64).collect::<String>()),
             Null,
             Int(1),
             Int(1),
@@ -377,25 +388,27 @@ pub(super) fn write(db: &mut Db, p: &Project, versions: &Columns) -> Result<()> 
                 field("DescriptionResourceDLL", 255),
                 Column::build("DescriptionResourceId").nullable().int32(),
             ],
-            p.files
-                .iter()
-                .filter(|f| f.shortcut)
+            p.links()
+                .into_iter()
                 .enumerate()
-                .map(|(index, f)| {
-                    let (id, name) = p.menu_item(f);
+                .map(|(index, link)| {
                     vec![
-                        text(id),
+                        text(&link.id),
                         text("ProgramMenuFolder"),
-                        filename('S', index, name),
-                        text(&f.component),
+                        filename('S', index, link.name),
+                        text(&link.file.component),
                         text("Application"),
-                        Null,
+                        if link.arguments.is_empty() {
+                            Null
+                        } else {
+                            text(&link.arguments)
+                        },
                         Null,
                         Null,
                         Null,
                         Null,
                         Int(1),
-                        text("INSTALLFOLDER"),
+                        text(link.directory),
                         Null,
                         Null,
                         Null,
@@ -451,4 +464,21 @@ pub(super) fn write(db: &mut Db, p: &Project, versions: &Columns) -> Result<()> 
             .collect(),
     )?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn short_names_keep_the_extension_characters_of_version_one() {
+        for (name, short) in [
+            ("a.x-y", "F~00001.X-Y"),
+            ("b.a_b1", "F~00001.A_B"),
+            ("app.exe", "F~00001.EXE"),
+            ("настройки.конфиг", "F~00001"),
+        ] {
+            assert_eq!(filename('F', 1, name), text(format!("{short}|{name}")));
+        }
+    }
 }

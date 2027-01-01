@@ -4,22 +4,29 @@
 mod alpha;
 mod disks;
 mod evidence;
+mod exam;
+mod folder;
 mod hardware;
 mod inputs;
 mod platform;
 mod recovery;
+mod release;
 mod repeat;
+mod reuse;
 mod stage;
 mod transfer;
+mod trial;
 mod vm;
 
-use inputs::{Plan, regular};
+use inputs::{Pair, Plan, regular};
 use platform::{cmd, full_access, native, path_text};
+use reuse::Donor;
 use std::fs::{self, File, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
+use trial::Inputs;
 use uuid::Uuid;
 use vm::Guest;
 
@@ -46,6 +53,43 @@ fn root_for(repo: &Path, id: Uuid) -> Result<PathBuf> {
         "{}:\\Bloatmark-Lab-{id}",
         char::from(s[0])
     )))
+}
+/// The disks of a run stay on the local volume that the build names.
+fn confirm_location(root: &Path, id: Uuid) -> Result<()> {
+    let letter = path_text(root)?.get(..1).ok_or("missing drive")?;
+    let drive = PathBuf::from(format!(r"{letter}:\"));
+    regular(&drive)?;
+    ensure(
+        root == selected_root(letter, id)?
+            && path_text(&drive.canonicalize()?)?.eq_ignore_ascii_case(&format!(r"\\?\{letter}:\")),
+        "verification disks must reside on the reviewed volume",
+    )
+}
+fn owner_id(pin: &str, owner: &str) -> Result<Uuid> {
+    ensure(
+        cfg!(all(windows, target_arch = "x86_64")) && inputs::hex_digest(pin),
+        "expected Windows x64 and a reviewed input digest",
+    )?;
+    let id = Uuid::parse_str(owner)?;
+    ensure(
+        id.to_string() == owner && !id.is_nil(),
+        "expected canonical run ID",
+    )?;
+    Ok(id)
+}
+/// Only the controller that was built here and reviewed works as administrator.
+fn enter_home() -> Result<()> {
+    let exe = std::env::current_exe()?;
+    let repo = exe
+        .ancestors()
+        .nth(4)
+        .ok_or("build in target/hyperv-controller")?;
+    ensure(
+        exe == repo.join(r"target\hyperv-controller\release\bloatmark-hyperv.exe"),
+        "unexpected controller location",
+    )?;
+    std::env::set_current_dir(repo)?;
+    Ok(())
 }
 // Pin the drive in the local operator build. A process environment cannot
 // silently move the elevated controller to a different target at run time.
@@ -106,7 +150,14 @@ $identity.User.Value
     }
 }
 
-fn provision(a: &Audit, plan: &Plan, pin: &str, hardware_only: bool, existing: bool) -> Result<()> {
+fn provision(
+    a: &Audit,
+    plan: &impl Inputs,
+    pin: &str,
+    hardware_only: bool,
+    existing: bool,
+    donor: Option<&Donor>,
+) -> Result<()> {
     if !existing {
         write_new(
             &a.root.join("inputs.json"),
@@ -130,7 +181,7 @@ if ($vol.FileSystem -ne 'NTFS' -or $vol.DriveType -ne 'Fixed' -or $vol.HealthSta
     if !existing {
         write_new(&a.root.join("host.json"), host.as_bytes())?;
     }
-    a.note("Verified local resources, both MSI pairs, payloads and tool digests")?;
+    a.note("Verified local resources, packages and tool digests")?;
     if !existing {
         hardware::create(a, plan)?;
     }
@@ -139,7 +190,10 @@ if ($vol.FileSystem -ne 'NTFS' -or $vol.DriveType -ne 'Fixed' -or $vol.HealthSta
         return Ok(());
     }
     write_new(&a.root.join("deployment.started"), pin.as_bytes())?;
-    let base = disks::prepare(a)?;
+    let base = match donor {
+        Some(donor) => donor.copy(a)?,
+        None => disks::prepare(a)?,
+    };
     write_new(
         &a.root.join("base.sha256"),
         format!("{}  Base.vhdx\n", base.digest).as_bytes(),
@@ -147,18 +201,19 @@ if ($vol.FileSystem -ne 'NTFS' -or $vol.DriveType -ne 'Fixed' -or $vol.HealthSta
     exercise(a, &base, plan)
 }
 
-fn exercise(a: &Audit, base: &disks::Base, plan: &Plan) -> Result<()> {
+fn exercise(a: &Audit, base: &disks::Base, plan: &impl Inputs) -> Result<()> {
     exercise_with_profiles(a, base, plan, None)
 }
 fn exercise_with_profiles(
     a: &Audit,
     base: &disks::Base,
-    plan: &Plan,
+    plan: &impl Inputs,
     replace: Option<&Audit>,
 ) -> Result<()> {
+    let trials = plan.trials();
     let mut guests: Vec<Guest> = vec![];
-    for pair in &plan.pairs {
-        guests.push(Guest::new(a, base, plan, pair, replace)?);
+    for trial in &trials {
+        guests.push(Guest::new(a, base, trial.as_ref(), replace)?);
     }
     let mut problems = Vec::new();
     for g in &mut guests {
@@ -179,7 +234,7 @@ fn exercise_with_profiles(
     }
     while guests.iter().any(|g| !g.finished) {
         for guest in guests.iter_mut().filter(|g| !g.finished) {
-            if let Err(err) = guest.step(a, base, plan) {
+            if let Err(err) = guest.step(a, base) {
                 a.note(&format!("{} error: {err}", guest.sample))?;
                 if let Err(e) = guest.shutdown_created() {
                     a.note(&format!("{} graceful stop error: {e}", guest.sample))?;
@@ -194,18 +249,21 @@ fn exercise_with_profiles(
         }
     }
     let clean = inputs::sha(&base.path)? == base.digest;
+    let goal = plan.goal();
     let passed = clean
         && problems.is_empty()
-        && guests.len() == 2
-        && guests.iter().all(|g| g.outcome == "passed");
-    let results = serde_json::json!({
+        && !guests.is_empty()
+        && guests.len() == trials.len()
+        && guests.iter().all(|g| g.outcome == goal);
+    let mut results = serde_json::json!({
         "schema_version":1,
         "run_id":a.owner.to_string(),
         "base_unchanged":clean,
-        (guests[0].sample):guests[0].outcome,
-        (guests[1].sample):guests[1].outcome,
-        "passed":passed
+        (goal):passed
     });
+    for guest in &guests {
+        results[guest.sample] = guest.outcome.as_str().into();
+    }
     write_new(
         &a.root.join("result.json"),
         &serde_json::to_vec_pretty(&results)?,
@@ -230,38 +288,66 @@ fn main() -> std::process::ExitCode {
 enum Suite {
     Lab,
     Alpha,
+    Release,
+    Folder,
 }
 
 impl Suite {
-    fn plan(self) -> Result<Plan> {
+    fn pairs(self) -> Result<[Pair; 2]> {
         match self {
-            Self::Lab => Plan::load(),
-            Self::Alpha => Plan::with_pairs(alpha::pairs()?),
+            Self::Lab => inputs::pairs(),
+            Self::Alpha => alpha::pairs(),
+            Self::Release => release::pairs(),
+            Self::Folder => folder::pairs(),
         }
+    }
+
+    fn print_packages(self) -> Result<()> {
+        println!("{}", serde_json::to_string_pretty(&self.pairs()?)?);
+        Ok(())
+    }
+
+    // Every complete application keeps the drive that was reviewed for Alpha 1.
+    fn check_drive(self, letter: Option<&str>) -> Result<()> {
+        match self {
+            Self::Lab => Ok(()),
+            Self::Alpha | Self::Release | Self::Folder => alpha::check_drive(letter),
+        }
+    }
+
+    fn check_fresh(self, existing: bool, hardware_only: bool) -> Result<()> {
+        ensure(
+            self == Self::Lab || (!existing && !hardware_only),
+            "alpha, release and folder require a fresh run ID and two new hardware profiles",
+        )
     }
 
     fn destination(self, id: Uuid) -> Result<PathBuf> {
         let cwd = std::env::current_dir()?;
         let root = location(&cwd, id)?;
-        if self == Self::Alpha {
-            alpha::check_drive(option_env!("BLOATMARK_LAB_DISK"))?;
+        self.check_drive(option_env!("BLOATMARK_LAB_DISK"))?;
+        if self != Self::Lab {
             regular(&cwd)?;
-            let drive = Path::new(r"G:\");
-            regular(drive)?;
             ensure(
-                root == selected_root("G", id)?
-                    && path_text(&drive.canonicalize()?)?.eq_ignore_ascii_case(r"\\?\G:\"),
-                "alpha disks must reside on the reviewed G volume",
+                root == selected_root("G", id)?,
+                "verification disks must reside on the reviewed G volume",
             )?;
+            confirm_location(&root, id)?;
         }
         Ok(root)
+    }
+
+    fn donor(self, run: &str, digest: &str, media: &str) -> Result<Donor> {
+        let id = Uuid::parse_str(run)?;
+        ensure(id.to_string() == run, "expected canonical base run ID")?;
+        Donor::approved(&self.destination(id)?, id, digest, media)
     }
 
     fn print_plan(self) -> Result<()> {
         let owner = Uuid::new_v4();
         let root = self.destination(owner)?;
         ensure(!root.try_exists()?, "destination already in use")?;
-        let plan = self.plan()?;
+        let plan = Plan::with_pairs(self.pairs()?)?;
         ensure(
             inputs::sha(Path::new(inputs::ISO))? == plan.media,
             "Microsoft ISO checksum mismatch",
@@ -275,37 +361,26 @@ impl Suite {
         Ok(())
     }
 
-    fn launch(self, pin: &str, owner: &str, hardware_only: bool) -> Result<()> {
-        ensure(
-            cfg!(all(windows, target_arch = "x86_64")) && inputs::hex_digest(pin),
-            "expected Windows x64 and a reviewed input digest",
-        )?;
-        let id = Uuid::parse_str(owner)?;
-        ensure(
-            id.to_string() == owner && !id.is_nil(),
-            "expected canonical run ID",
-        )?;
-        let exe = std::env::current_exe()?;
-        let repo = exe
-            .ancestors()
-            .nth(4)
-            .ok_or("build in target/hyperv-controller")?;
-        ensure(
-            exe == repo.join(r"target\hyperv-controller\release\bloatmark-hyperv.exe"),
-            "unexpected controller location",
-        )?;
-        std::env::set_current_dir(repo)?;
+    fn launch(
+        self,
+        pin: &str,
+        owner: &str,
+        hardware_only: bool,
+        donor: Option<(&str, &str)>,
+    ) -> Result<()> {
+        let id = owner_id(pin, owner)?;
+        enter_home()?;
         let root = self.destination(id)?;
         let existing = !hardware_only && root.try_exists()?;
-        ensure(
-            self != Self::Alpha || (!existing && !hardware_only),
-            "alpha requires a fresh run ID and two new hardware profiles",
-        )?;
-        let plan = self.plan()?;
+        self.check_fresh(existing, hardware_only)?;
+        let plan = Plan::with_pairs(self.pairs()?)?;
         ensure(
             plan.pin()? == pin,
             "package, guest agent, or controller changed after operator review",
         )?;
+        let donor = donor
+            .map(|(run, digest)| self.donor(run, digest, plan.media))
+            .transpose()?;
         let audit = if existing {
             regular(&root)?;
             ensure(
@@ -322,7 +397,7 @@ impl Suite {
         } else {
             Audit::new(id)?
         };
-        match provision(&audit, &plan, pin, hardware_only, existing) {
+        match provision(&audit, &plan, pin, hardware_only, existing, donor.as_ref()) {
             Ok(()) => audit.note(if hardware_only {
                 "Hardware verified. Windows has not been deployed"
             } else {
@@ -342,20 +417,31 @@ fn dispatch() -> Result<()> {
     match slice.as_slice() {
         ["audit-msi",pin,owner] => evidence::audit::run(pin,owner,Suite::Lab),
         ["alpha-audit-msi",pin,owner] => evidence::audit::run(pin,owner,Suite::Alpha),
-        ["packages"] | ["alpha-packages"] => {
-            let pairs = if slice[0] == "alpha-packages" { alpha::pairs()? } else { inputs::pairs()? };
-            println!("{}",serde_json::to_string_pretty(&pairs)?);
-            Ok(())
-        },
+        ["release-audit-msi",pin,owner] => evidence::audit::run(pin,owner,Suite::Release),
+        ["folder-audit-msi",pin,owner] => evidence::audit::run(pin,owner,Suite::Folder),
+        ["packages"] => Suite::Lab.print_packages(),
+        ["alpha-packages"] => Suite::Alpha.print_packages(),
+        ["release-packages"] => Suite::Release.print_packages(),
+        ["folder-packages"] => Suite::Folder.print_packages(),
         ["plan"] => Suite::Lab.print_plan(),
         ["alpha-plan"] => Suite::Alpha.print_plan(),
+        ["release-plan"] => Suite::Release.print_plan(),
+        ["folder-plan"] => Suite::Folder.print_plan(),
         ["repeat","--windows-evaluation-accepted",pin,owner,previous] => repeat::run(pin,owner,previous),
         ["recover","--read-only",pin,owner,previous] => recovery::run(pin,owner,previous),
         ["transfer","--windows-evaluation-accepted",pin,owner,previous] => transfer::run(pin,owner,previous),
-        ["prepare","--hardware-only",pin,owner] => Suite::Lab.launch(pin,owner,true),
-        ["run","--windows-evaluation-accepted",pin,owner] => Suite::Lab.launch(pin,owner,false),
-        ["alpha-run","--windows-evaluation-accepted",pin,owner] => Suite::Alpha.launch(pin,owner,false),
-        _=>Err("Usage: bloatmark-hyperv packages | plan | audit-msi <plan-pin> <owner-UUID> | prepare --hardware-only <plan-pin> <new-UUID> | run --windows-evaluation-accepted <plan-pin> <new-UUID> | alpha-packages | alpha-plan | alpha-run --windows-evaluation-accepted <plan-pin> <new-UUID> | alpha-audit-msi <plan-pin> <owner-UUID>".into())
+        ["prepare","--hardware-only",pin,owner] => Suite::Lab.launch(pin,owner,true,None),
+        ["run","--windows-evaluation-accepted",pin,owner] => Suite::Lab.launch(pin,owner,false,None),
+        ["alpha-run","--windows-evaluation-accepted",pin,owner] => Suite::Alpha.launch(pin,owner,false,None),
+        ["release-run","--windows-evaluation-accepted",pin,owner] => Suite::Release.launch(pin,owner,false,None),
+        ["release-run","--windows-evaluation-accepted",pin,owner,"--base",run,digest] => Suite::Release.launch(pin,owner,false,Some((run,digest))),
+        ["folder-run","--windows-evaluation-accepted",pin,owner] => Suite::Folder.launch(pin,owner,false,None),
+        ["folder-run","--windows-evaluation-accepted",pin,owner,"--base",run,digest] => Suite::Folder.launch(pin,owner,false,Some((run,digest))),
+        ["exam-plan",name] => exam::print_plan(name),
+        ["exam-run","--windows-evaluation-accepted",name,pin,owner] => exam::launch(name,pin,owner,None),
+        ["exam-run","--windows-evaluation-accepted",name,pin,owner,"--base",run,digest] => exam::launch(name,pin,owner,Some((run,digest))),
+        ["exam-audit",name,pin,owner] => exam::audit(name,pin,owner),
+        _=>Err("Usage: bloatmark-hyperv packages | plan | audit-msi <plan-pin> <owner-UUID> | prepare --hardware-only <plan-pin> <new-UUID> | run --windows-evaluation-accepted <plan-pin> <new-UUID> | alpha-packages | alpha-plan | alpha-run --windows-evaluation-accepted <plan-pin> <new-UUID> | alpha-audit-msi <plan-pin> <owner-UUID> | release-packages | release-plan | release-run --windows-evaluation-accepted <plan-pin> <new-UUID> [--base <passed-run-UUID> <base-sha256>] | release-audit-msi <plan-pin> <owner-UUID> | folder-packages | folder-plan | folder-run --windows-evaluation-accepted <plan-pin> <new-UUID> [--base <passed-run-UUID> <base-sha256>] | folder-audit-msi <plan-pin> <owner-UUID> | exam-plan <name> | exam-run --windows-evaluation-accepted <name> <plan-pin> <new-UUID> [--base <passed-run-UUID> <base-sha256>] | exam-audit <name> <plan-pin> <owner-UUID>".into())
     }
 }
 
@@ -373,6 +459,22 @@ mod tests {
             selected_root("G", id).unwrap(),
             PathBuf::from(format!(r"G:\Bloatmark-Lab-{id}"))
         );
+    }
+    #[test]
+    fn release_trials_need_the_reviewed_drive_and_a_fresh_run() {
+        for suite in [Suite::Alpha, Suite::Release, Suite::Folder] {
+            for drive in [None, Some("C"), Some("E"), Some("g"), Some("G:")] {
+                assert!(suite.check_drive(drive).is_err());
+            }
+            assert!(suite.check_drive(Some("G")).is_ok());
+            assert!(suite.check_fresh(false, false).is_ok());
+            for (existing, hardware_only) in [(true, false), (false, true), (true, true)] {
+                assert!(suite.check_fresh(existing, hardware_only).is_err());
+            }
+        }
+        assert!(Suite::Lab.check_drive(None).is_ok());
+        assert!(Suite::Lab.check_fresh(true, false).is_ok());
+        assert!(Suite::Lab.check_fresh(false, true).is_ok());
     }
     #[test]
     fn isolated_output_is_outside_checkout() {

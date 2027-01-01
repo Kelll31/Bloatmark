@@ -1,17 +1,23 @@
 //! Native Bloatmark shell. Only validated public projections reach the catalog.
 //! Loading projects and communicating with a guest are explicit local operations.
 #![deny(unsafe_op_in_unsafe_fn)]
+mod background;
 mod browser;
+pub mod dev;
 mod editor;
 mod home;
 mod lab;
+mod msi;
+mod picker;
 mod preferences;
 pub mod preview;
 pub mod profile;
 pub mod ui;
+mod widgets;
 
 use bloatmark_core::projection::PublicSeries;
 use bloatmark_i18n::Lang;
+use bloatmark_packaging::Stores;
 use iced::{
     Element, Event, Size, Subscription, Task, Theme,
     keyboard::{self, Key, Modifiers, key::Named},
@@ -64,6 +70,7 @@ pub enum Route {
     Compare,
     Lab,
     Studio,
+    Msi,
     Settings,
     Diagnostics,
     Methodology,
@@ -84,6 +91,7 @@ impl Route {
             Self::Compare => "puff_compare",
             Self::Lab => "puff_lab",
             Self::Studio => return "Studio",
+            Self::Msi => "msi_nav",
             Self::Settings => "puff_settings",
             Self::Diagnostics => "puff_diagnostics",
             Self::Components => "puff_components",
@@ -108,19 +116,15 @@ pub fn open_index_with_loader(
 }
 
 pub fn open(plan: &Path, lang: Lang) -> Result<(), String> {
-    open_with_store(plan, lang, Path::new(".bloatmark/objects"))
-}
-
-pub fn open_with_store(plan: &Path, lang: Lang, store: &Path) -> Result<(), String> {
-    open_standalone(Some(plan), lang, store)
+    open_standalone(Some(plan), lang, Stores::resolve(None, Path::new("")))
 }
 
 /// No explicit plan means the embedded training project. Never pick up an
 /// unrelated plan from the current directory or a portable archive.
-pub fn open_standalone(plan: Option<&Path>, lang: Lang, store: &Path) -> Result<(), String> {
+pub fn open_standalone(plan: Option<&Path>, lang: Lang, stores: Stores) -> Result<(), String> {
     let mut boot = Boot::catalog(vec![], lang, None);
     boot.route = Route::Studio;
-    boot.store = store.to_owned();
+    boot.stores = stores;
     boot.plan = plan.map(Path::to_owned);
     launch(boot)
 }
@@ -132,7 +136,7 @@ struct Boot {
     rows: Vec<PublicSeries>,
     loader: Option<IndexLoader>,
     plan: Option<PathBuf>,
-    store: PathBuf,
+    stores: Stores,
 }
 impl Boot {
     fn catalog(rows: Vec<PublicSeries>, lang: Lang, loader: Option<IndexLoader>) -> Self {
@@ -143,7 +147,7 @@ impl Boot {
             loader,
             route: Route::Index,
             plan: None,
-            store: PathBuf::from(".bloatmark/objects"),
+            stores: Stores::resolve(None, Path::new("")),
         }
     }
 }
@@ -186,6 +190,17 @@ fn launch(boot: Boot) -> Result<(), String> {
     application.run().map_err(|e| e.to_string())
 }
 
+/// Iced reports the logical character. Shortcuts follow the physical key, so
+/// that they also work with Caps Lock or a Russian layout.
+fn shortcut(text: &str) -> Option<char> {
+    let mut chars = text.chars().flat_map(char::to_lowercase);
+    let c = chars.next().filter(|_| chars.next().is_none())?;
+    const RUSSIAN: &str = "йцукенгшщзфывапролдячсмитьб";
+    const LATIN: &str = "qwertyuiopasdfghjklzxcvbnm,";
+    let position = RUSSIAN.chars().position(|r| r == c);
+    position.map_or(Some(c), |i| LATIN.chars().nth(i))
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Dialog {
     Menu,
@@ -214,6 +229,7 @@ enum Message {
     Copy(String),
     Clear,
     Editor(editor::Message),
+    Msi(msi::Message),
     Browser(browser::Message),
     Lab(lab::Message),
 }
@@ -237,6 +253,7 @@ struct App {
     seconds: f32,
     browser: browser::State,
     editor: editor::State,
+    msi: msi::State,
     lab: lab::Lab,
 }
 
@@ -260,7 +277,8 @@ impl App {
             start: iced::time::Instant::now(),
             seconds: 0.,
             browser: browser::State::new(boot.rows, boot.loader),
-            editor: editor::State::new(boot.store),
+            editor: editor::State::new(boot.stores),
+            msi: msi::State::default(),
             lab: lab::Lab::default(),
         }
     }
@@ -336,6 +354,10 @@ impl App {
                 .browser
                 .restore_scroll(route, self.ui())
                 .map(Message::Browser);
+        }
+        if route == Route::Msi {
+            // The list is a new widget and starts from its beginning.
+            return self.msi.reveal(self.ui()).map(Message::Msi);
         }
         if matches!(route, Route::Diagnostics | Route::Lab) && !self.frozen {
             return self.lab.ensure_doctor().map(Message::Lab);
@@ -413,6 +435,15 @@ impl App {
                 }
                 window::Event::Unfocused => self.focus = false,
                 window::Event::FileDropped(path)
+                    if matches!(self.route, Route::Studio | Route::Msi)
+                        && msi::accepts(&path)
+                        && self.dialog.is_none()
+                        && !self.page_modal() =>
+                {
+                    let read = self.msi.dropped(path).map(Message::Msi);
+                    return Task::batch([self.go(Route::Msi, true), read]);
+                }
+                window::Event::FileDropped(path)
                     if self.route == Route::Studio
                         && self.dialog.is_none()
                         && !self.page_modal() =>
@@ -426,7 +457,7 @@ impl App {
                 }
                 window::Event::CloseRequested => {
                     self.dialog_focus = 0;
-                    if self.editor.busy() || self.lab.busy() {
+                    if self.editor.busy() || self.lab.busy() || self.msi.saving() {
                         self.dialog = Some(Dialog::Busy);
                     } else if self.editor.dirty() {
                         self.dialog = Some(Dialog::Discard);
@@ -461,6 +492,7 @@ impl App {
             Message::Quit
                 if self.dialog == Some(Dialog::Discard)
                     && !self.editor.busy()
+                    && !self.msi.saving()
                     && !self.lab.busy() =>
             {
                 return iced::exit();
@@ -479,6 +511,7 @@ impl App {
                     self.notice = Some("puff_saved_failed");
                 }
                 self.lang = lang;
+                return self.msi.translate(self.ui()).map(Message::Msi);
             }
             Message::SetTheme(theme) => {
                 self.appearance.theme = theme;
@@ -508,6 +541,8 @@ impl App {
                 }
                 return out;
             }
+            Message::Msi(msi::Message::Copy(text)) => return self.update(Message::Copy(text)),
+            Message::Msi(msg) => return self.msi.update(msg, ui).map(Message::Msi),
             Message::Browser(msg) => {
                 let (task, route) = self.browser.update(msg, ui);
                 let mut out = task.map(Message::Browser);
@@ -577,6 +612,7 @@ impl App {
         let child = match self.route {
             Route::Lab => self.lab.key(&key).map(Message::Lab),
             Route::Studio => self.editor.key(&key, mods, ui).map(Message::Editor),
+            Route::Msi => self.msi.key(&key, mods).map(Message::Msi),
             r if r.catalog() => self.browser.key(&key, mods, ui).map(Message::Browser),
             _ => None,
         };
@@ -603,15 +639,18 @@ impl App {
                     operation::focus_next()
                 };
             }
-            Key::Character(",") if mods.command() => Message::Go(Route::Settings),
-            Key::Character("1") if mods.alt() => Message::Go(Route::Index),
-            Key::Character("2") if mods.alt() => Message::Go(Route::Compare),
-            Key::Character("3") if mods.alt() => Message::Go(Route::Lab),
-            Key::Character("4") if mods.alt() => Message::Go(Route::Studio),
-            Key::Character("m") if mods.alt() => Message::Modal(Some(Dialog::Menu)),
-            Key::Character("l") if mods.alt() => Message::Modal(Some(Dialog::Languages)),
-            Key::Character("t") if mods.alt() => Message::CycleTheme,
-
+            Key::Character(c) => match shortcut(c) {
+                Some(',') if mods.command() => Message::Go(Route::Settings),
+                Some('1') if mods.alt() => Message::Go(Route::Index),
+                Some('2') if mods.alt() => Message::Go(Route::Compare),
+                Some('3') if mods.alt() => Message::Go(Route::Lab),
+                Some('4') if mods.alt() => Message::Go(Route::Studio),
+                Some('5') if mods.alt() => Message::Go(Route::Msi),
+                Some('m') if mods.alt() => Message::Modal(Some(Dialog::Menu)),
+                Some('l') if mods.alt() => Message::Modal(Some(Dialog::Languages)),
+                Some('t') if mods.alt() => Message::CycleTheme,
+                _ => return Task::none(),
+            },
             _ => return Task::none(),
         };
         self.update(next)

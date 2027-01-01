@@ -11,18 +11,18 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Kelll31/Bloatmark/releases/download/v0.1.0-alpha.1/Bloatmark-0.1.0-alpha.1-windows-x64.zip"><img src="docs/readme/download-ru.svg" alt="Скачать Bloatmark для Windows x64 (ZIP)"></a>&nbsp;
+  <a href="https://github.com/Kelll31/Bloatmark/releases/download/v0.1.0-alpha.2/Bloatmark-0.1.0-alpha.2-windows-x64.zip"><img src="docs/readme/download-ru.svg" alt="Скачать Bloatmark для Windows x64 (ZIP)"></a>&nbsp;
   <a href="docs/METHOD.md"><img src="docs/readme/method-ru.svg" alt="Методика измерений"></a>&nbsp;
   <a href="CONTRIBUTING.ru.md"><img src="docs/readme/contribute-ru.svg" alt="Как помочь проекту"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/Kelll31/Bloatmark/releases/download/v0.1.0-alpha.1/Bloatmark-0.1.0-alpha.1-windows-x64.msi"><b>Установщик для Windows x64 · Alpha 1 (MSI)</b></a> · <a href="docs/ALPHA1-MSI.md">Установка и удаление</a>
+  <a href="https://github.com/Kelll31/Bloatmark/releases/download/v0.1.0-alpha.2/Bloatmark-0.1.0-alpha.2-windows-x64.msi"><b>Установщик для Windows x64 · Alpha 2 (MSI)</b></a> · <a href="docs/ALPHA2-MSI.md">Установка и удаление</a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/Kelll31/Bloatmark/releases/tag/v0.1.0-alpha.1"><img src="docs/readme/release.svg" alt="Описание выпуска v0.1.0-alpha.1"></a>
-  <a href="https://github.com/Kelll31/Bloatmark/releases/download/v0.1.0-alpha.1/SHA256SUMS"><img src="docs/readme/sha256.svg" alt="Скачать контрольные суммы SHA-256"></a>
+  <a href="https://github.com/Kelll31/Bloatmark/releases/tag/v0.1.0-alpha.2"><img src="docs/readme/release.svg" alt="Описание выпуска v0.1.0-alpha.2"></a>
+  <a href="https://github.com/Kelll31/Bloatmark/releases/download/v0.1.0-alpha.2/SHA256SUMS"><img src="docs/readme/sha256.svg" alt="Скачать контрольные суммы SHA-256"></a>
   <a href="docs/STATUS.md"><img src="docs/readme/status-ru.svg" alt="Статус проекта"></a>
   <a href="LICENSE"><img src="docs/readme/license.svg" alt="Лицензия MIT"></a>
   <a href="https://github.com/Kelll31/Bloatmark/releases"><img src="https://raw.githubusercontent.com/Kelll31/Bloatmark/readme-stats/downloads-ru.svg" alt="Скачивания ZIP для Windows x64 за все выпуски"></a>
@@ -49,20 +49,20 @@
 
 Первый запуск 26.06 занял **0,71 с, 6,67 с и 3,43 с** на трёх ВМ. При таком разбросе одной медианы мало, чтобы судить об ускорении.
 
-В сборке из этих исходников нажми **«Сравнить 7-Zip»**. Выбери метрику, чтобы увидеть отдельные наблюдения. **X** или **Ч** меняет версии местами. В сравнении учтены первый запуск после чистой установки и 120 секунд работы в покое. Прочерк означает, что для показателя нет пригодных данных.
+Запусти `bloatmark.exe` и нажми **«Сравнить 7-Zip»**. Выбери метрику, чтобы увидеть отдельные наблюдения. **X** или **Ч** меняет версии местами. В сравнении учтены первый запуск после чистой установки и 120 секунд работы в покое. Прочерк означает, что для показателя нет пригодных данных.
 
-**У опубликованной Alpha 1 по ссылкам выше осталось прежнее учебное демо.** Сравнение 7-Zip доступно в [сборке из исходников](#сборка-из-исходников).
+**Это сравнение уже есть в MSI и портативном ZIP по ссылкам выше.** Сеть для него не нужна. Его также можно [собрать из исходников](#сборка-из-исходников).
 
-## Первый запуск Alpha 1
+## Первый запуск Alpha 2
 
-У MSI и EXE нет подписи Authenticode. Перед запуском сверь [SHA-256 установщика](https://github.com/Kelll31/Bloatmark/releases/download/v0.1.0-alpha.1/Bloatmark-0.1.0-alpha.1-windows-x64.msi.sha256) или проверь ZIP по файлу `SHA256SUMS`.
+У MSI и EXE нет подписи Authenticode. Перед запуском сверь [SHA-256 установщика](https://github.com/Kelll31/Bloatmark/releases/download/v0.1.0-alpha.2/Bloatmark-0.1.0-alpha.2-windows-x64.msi.sha256) или проверь ZIP по файлу `SHA256SUMS`.
 
 - **MSI** · Подтверди установку с правами администратора. Открой **Bloatmark** или **Bloatmark Studio** через «Пуск». Для проектов и импортируемых файлов выбери папку с правом записи.
 - **Портативная версия** · Распакуй ZIP целиком в папку с правом записи. Демо работает без установки, подключения к сети и прав администратора.
 
 | Что открыть | Что попробовать |
 | --- | --- |
-| **bloatmark.exe** | Нажми «Открыть демо» для прежнего учебного примера. Клавиша X меняет версии местами |
+| **bloatmark.exe** | Нажми «Сравнить 7-Zip». Клавиша X меняет версии местами |
 | **bloatmark-studio.exe** | Встроенный учебный план из 14 записей. Выбери `app/preset.json`, укажи решение и сохрани копию |
 | **START.ru.html** | Отчёт, карточка для публикации, каталог и примеры наград. Открывается с диска |
 | **bloatmark-community.exe** | Консольные инструменты для участников и сопровождающих проекта |
@@ -92,7 +92,7 @@ cargo run --locked -- --lang ru index build --out out/site
 
 ## Измерения и пакеты
 
-1. Выполни `bloatmark doctor --json`. Для новых замеров нужен [изолированный стенд Hyper-V](docs/LAB.md). Встроенная лаборатория работает по фиксированным тестовым сценариям. Данные 7-Zip собраны отдельно. Запуск произвольного установщика пока недоступен.
+1. Выполни `bloatmark doctor --json`. Для новых замеров нужен [изолированный стенд Hyper-V](docs/LAB.md). Встроенная лаборатория работает по фиксированным тестовым сценариям. Данные 7-Zip собраны отдельно. Запуск произвольного установщика пока недоступен. Studio может [открыть и сравнить любые MSI](docs/STUDIO.md#open-and-compare-msi-packages) без установки.
 2. Для разрешённых переносимых файлов доступны [Studio](docs/STUDIO.md), [экспорт WiX и локальная сборка MSI](docs/PACKAGING.md). Новый пакет требует отдельной проверки установки, ремонта, обновления и удаления в чистых гостевых системах.
 3. [Матрица поддержки](docs/SUPPORT.md) и [отчёт о проверках](docs/WINDOWS-TESTS.md) перечисляют ограничения.
 
@@ -108,4 +108,4 @@ cargo run --locked -- --lang ru index build --out out/site
 
 Для шрифтов действует OFL, для остальных сторонних компонентов — их собственные лицензии. [Графика и сторонние компоненты](docs/LICENSING.md)
 
-Перед удалением сохрани рабочие планы, результаты, базы и папку объектов. Настройки находятся в `%LOCALAPPDATA%\Bloatmark`. Удаление переносимой папки не меняет список виртуальных машин.
+Перед удалением сохрани рабочие планы, результаты, базы и папку объектов. Настройки и файлы, импортированные в Studio, находятся в `%LOCALAPPDATA%\Bloatmark`. Удаление переносимой папки не меняет список виртуальных машин.

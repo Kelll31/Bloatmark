@@ -4,6 +4,7 @@ use std::{
     path::{Path, PathBuf},
     process::Command,
 };
+include!("version.rs");
 
 fn compiler() -> Option<PathBuf> {
     let compiler = if cfg!(target_arch = "aarch64") {
@@ -49,6 +50,7 @@ fn main() {
     let icon = Path::new("../../assets/brand/Bloatmark.ico");
     println!("cargo:rerun-if-changed={}", icon.display());
     println!("cargo:rerun-if-changed=../../tools/windows.rs");
+    println!("cargo:rerun-if-changed=../../tools/version.rs");
     println!("cargo:rerun-if-env-changed=RC");
     println!("cargo:rerun-if-env-changed=WindowsSdkDir");
     if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows")
@@ -66,6 +68,9 @@ fn main() {
     let digits = ["MAJOR", "MINOR", "PATCH"]
         .map(|k| env::var(format!("CARGO_PKG_VERSION_{k}")).unwrap())
         .join(",");
+    // The fourth field orders prereleases. Windows ignores the text version.
+    let build = release_ordinal(&env::var("CARGO_PKG_VERSION_PRE").unwrap())
+        .expect("a final version or an alpha.N, beta.N or rc.N prerelease");
     let description = if filename == "bloatmark-studio" {
         "Bloatmark Studio"
     } else if filename == "bloatmark-community" {
@@ -80,8 +85,8 @@ fn main() {
             r#"
 1 ICON "fugu.ico"
 1 VERSIONINFO
-FILEVERSION {digits},0
-PRODUCTVERSION {digits},0
+FILEVERSION {digits},{build}
+PRODUCTVERSION {digits},{build}
 FILEOS 0x40004
 FILETYPE 1
 BEGIN

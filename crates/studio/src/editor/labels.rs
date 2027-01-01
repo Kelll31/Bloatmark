@@ -1,5 +1,16 @@
 use bloatmark_i18n::Lang;
-use bloatmark_packaging::{Decision, Entry};
+use bloatmark_packaging::{Decision, Entry, Reason};
+
+pub(super) fn rejection(lang: Lang, reason: Reason) -> &'static str {
+    lang.t(match reason {
+        Reason::Name => "editor_rejected_name",
+        Reason::TooLong => "editor_rejected_long",
+        Reason::Duplicate => "editor_rejected_duplicate",
+        Reason::Link => "editor_rejected_link",
+        Reason::TooLarge => "editor_rejected_large",
+        Reason::Unreadable => "editor_rejected_unreadable",
+    })
+}
 
 pub(super) fn scope(lang: Lang, scope: &str) -> &str {
     match scope {
@@ -131,7 +142,7 @@ pub(super) fn filename(path: &str) -> &str {
 }
 
 /// Keep both the component stem and extension when a virtual row is narrow.
-pub(super) fn shorten(value: &str, limit: usize) -> String {
+pub(crate) fn shorten(value: &str, limit: usize) -> String {
     if value.chars().count() <= limit {
         return value.into();
     }

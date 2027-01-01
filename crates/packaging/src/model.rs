@@ -1,4 +1,8 @@
-use crate::{Error, Result, portable, project};
+use crate::{
+    Error, Result, names, portable,
+    product::{self, Product, Shortcut},
+    project,
+};
 use serde::{Deserialize, Deserializer, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -85,6 +89,11 @@ pub struct Plan {
     pub arch: String,
     pub scope: String,
     pub upgrade_code: String,
+    /// Present in every version 2 plan, absent from version 1.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub product: Option<Product>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub shortcuts: Vec<Shortcut>,
     pub entries: Vec<Entry>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub history: Vec<DecisionRecord>,
@@ -146,6 +155,11 @@ pub(crate) fn valid_id(s: &str) -> bool {
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || b"._-".contains(&c))
 }
 
+/// The product ID also names the folder in Program Files.
+pub fn valid_product_id(s: &str) -> bool {
+    valid_id(s) && safe_part(s)
+}
+
 pub(crate) fn valid_version(s: &str) -> bool {
     s.len() <= 96
         && s.split('.').count() == 3
@@ -153,7 +167,7 @@ pub(crate) fn valid_version(s: &str) -> bool {
             .all(|c| !c.is_empty() && c.bytes().all(|b| b.is_ascii_digit()))
 }
 
-pub(crate) fn msi_version(s: &str) -> bool {
+pub fn msi_version(s: &str) -> bool {
     valid_version(s)
         && s.split('.').zip([255, 255, 65535]).all(|(c, max)| {
             c.parse::<u32>()
@@ -199,6 +213,16 @@ fn check_actor(actor: &str, note: &str) -> Result<()> {
 }
 
 impl Plan {
+    /// Version 2 accepts any name Windows accepts. Older plans keep the
+    /// grammar they were reviewed with.
+    fn accepts(&self, target: &str) -> bool {
+        if self.schema_version == 2 {
+            names::problem(&self.app_id, target).is_none()
+        } else {
+            safe_target(target)
+        }
+    }
+
     pub fn parse(bytes: &[u8]) -> Result<Self> {
         if bytes.len() as u64 > MAX_JSON {
             return Err(Error::Invalid("plan exceeds 64 MiB".into()));
@@ -271,12 +295,17 @@ impl Plan {
     }
 
     pub(crate) fn validate(&self) -> Result<()> {
-        if self.schema_version != 1 {
+        if !matches!(
+            (self.schema_version, self.kind.as_str()),
+            (1, _) | (2, "portable")
+        ) {
             return Err(Error::Invalid(format!(
-                "unsupported plan schema_version {} (expected 1)",
-                self.schema_version
+                "unsupported plan schema_version {} for a {} plan",
+                self.schema_version, self.kind
             )));
         }
+        product::validate(self)?;
+        let wide = self.schema_version == 2;
         let demo = self.kind == "synthetic";
         let captured = self.kind == "capture";
         if !demo && !captured && self.kind != "portable" {
@@ -320,10 +349,16 @@ impl Plan {
                 || (captured && matches!(e.reason.as_str(), "ambiguous" | "first_launch"));
             if !known_kind
                 || !known_reason
+                || (wide && e.kind == "shortcut")
                 || (captured && !crate::capture::valid_entry(e))
                 || e.source_ref.as_ref().is_some_and(|s| !valid_hash(s))
                 || e.target.is_empty()
-                || e.target.len() > if demo { 95 } else { 224 }
+                || e.target.len()
+                    > if demo {
+                        95
+                    } else {
+                        224 * if wide { 3 } else { 1 }
+                    }
                 || (demo
                     && !e
                         .target
@@ -340,7 +375,7 @@ impl Plan {
             check_actor(&r.actor, &r.note)?;
             if !ids.contains(r.evidence_id.as_str())
                 || r.source_ref.as_ref().is_some_and(|s| !valid_hash(s))
-                || !safe_target(&r.target)
+                || !self.accepts(&r.target)
                 || OffsetDateTime::parse(&r.utc, &Rfc3339).is_err()
             {
                 return Err(Error::Invalid("invalid decision history".into()));
@@ -384,7 +419,7 @@ impl Plan {
                     e.evidence_id
                 )));
             }
-            if !safe_target(&e.target) {
+            if !self.accepts(&e.target) {
                 return Err(Error::Blocked("unsafe destination".into()));
             }
         }
@@ -463,8 +498,47 @@ impl Plan {
                 next.decide_batch(ids, decision, actor, &note)?;
             }
         }
+        next.reuse_product(previous);
         *self = next;
         Ok(included.len() + excluded.len())
+    }
+
+    /// Product data moves with the decisions. A shortcut stays only while
+    /// its program is still in the folder.
+    fn reuse_product(&mut self, previous: &Plan) {
+        if self.schema_version != 2 || previous.schema_version != 2 {
+            return;
+        }
+        let targets: BTreeMap<_, _> = self
+            .entries
+            .iter()
+            .map(|e| (names::fold(&e.target), &e.target))
+            .collect();
+        let kept: Vec<_> = previous
+            .shortcuts
+            .iter()
+            .filter_map(|old| {
+                let target = (*targets.get(&names::fold(&old.target))?).clone();
+                Some(product::Shortcut {
+                    target,
+                    ..old.clone()
+                })
+            })
+            .collect();
+        // A renamed program must not cost the package its only shortcut.
+        if !kept.is_empty() || previous.shortcuts.is_empty() {
+            self.shortcuts = kept;
+        }
+        self.product = previous.product.clone();
+    }
+
+    /// Programs a shortcut can open. Excluded files are left out.
+    pub fn programs(&self) -> Vec<&str> {
+        self.entries
+            .iter()
+            .filter(|e| product::is_program(e) && e.decision != Decision::Exclude)
+            .map(|e| e.target.as_str())
+            .collect()
     }
 
     pub fn lint(&self) -> Lint {
@@ -519,6 +593,9 @@ impl Plan {
                 );
             }
         }
+        for (code, message) in product::problems(self) {
+            lint.block(None, code, message);
+        }
         let latest = self.latest();
         let mut paths = BTreeSet::new();
         let mut executables = BTreeMap::new();
@@ -535,7 +612,7 @@ impl Plan {
         let mut needs_review = false;
         for e in &self.entries {
             let item = Some(e);
-            if !safe_target(&e.target) {
+            if !self.accepts(&e.target) {
                 lint.block(
                     item,
                     "unsafe_target",
@@ -593,7 +670,7 @@ impl Plan {
                         "A shortcut requires a unique included executable",
                     );
                 }
-                if !paths.insert(e.target.to_ascii_lowercase()) {
+                if !paths.insert(names::fold(&e.target)) {
                     lint.block(
                         item,
                         "path_conflict",
@@ -646,6 +723,14 @@ impl Plan {
     }
 }
 
+/// Entries that no decision can bring into the package. Optional entries,
+/// such as the version record, are only off by default and do not count.
+pub fn left_out(plan: &Plan) -> Vec<usize> {
+    (0..plan.entries.len())
+        .filter(|&i| !can_include(&plan.entries[i], &plan.kind))
+        .collect()
+}
+
 pub fn can_include(e: &Entry, origin: &str) -> bool {
     if origin == "capture" && (e.reason != "pending" || !e.evidence_id.starts_with("s01-create-")) {
         return false;
@@ -653,7 +738,8 @@ pub fn can_include(e: &Entry, origin: &str) -> bool {
     if matches!(
         e.reason.as_str(),
         "sensitive" | "system_noise" | "not_supported" | "first_launch" | "ambiguous"
-    ) || !safe_target(&e.target)
+    ) || !(safe_target(&e.target)
+        || (origin == "portable" && e.target.split('/').all(names::wide_part)))
     {
         return false;
     }

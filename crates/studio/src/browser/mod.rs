@@ -2,7 +2,7 @@
 //! The shell owns global navigation, settings and the application clock.
 mod chart;
 mod compare;
-mod controls;
+pub(crate) mod controls;
 mod dialog;
 mod files;
 mod format;
@@ -204,6 +204,15 @@ impl State {
 
     pub fn pilot_available(&self) -> bool {
         self.pilot.is_some()
+    }
+
+    #[cfg(test)]
+    pub fn pair_versions(&self) -> Vec<String> {
+        let data = self.data();
+        data.chosen
+            .iter()
+            .map(|&i| data.rows[i].version())
+            .collect()
     }
 
     fn workspace_target(&self) -> Option<Workspace> {

@@ -1,9 +1,9 @@
-//! Only the two VMs that this process creates may be started or stopped.
+//! Only the VMs that this process creates may be started or stopped.
 //! All later operations match both the unique VM ID and the private inventory.
 use crate::disks::{self, Base};
-use crate::inputs::{Pair, Plan};
 use crate::platform::{cmd, powershell, q, quote};
-use crate::stage::{Accounts, Injection};
+use crate::stage::Accounts;
+use crate::trial::{Identity, Patience, Trial};
 use crate::{Audit, Result, ensure, write_new};
 use serde::Serialize;
 use serde_json::Value;
@@ -54,21 +54,13 @@ if (!$sec.TpmEnabled -or $fw.SecureBoot -ne 'On' -or
 
 // Read progress only. The verifier is launched by first sign-in within the
 // guest. No installer is dispatched with PowerShell Direct or from the host.
-const OBSERVE: &str = r#"
+const SIGN_IN: &str = r#"
 $password=ConvertTo-SecureString -String ([Console]::In.ReadLine()) -AsPlainText -Force
 $auth=[System.Management.Automation.PSCredential]::new($guestAccount,$password)
 try {
 $progress=Invoke-Command -VMId $id -Credential $auth -ErrorAction Stop -ScriptBlock {
-    $dir='C:\ProgramData\BloatmarkLab\verification'
-    if(Test-Path -LiteralPath "$dir\logs\session.json" -PathType Leaf){return 'complete'}
-    if(Test-Path -LiteralPath "$dir\reports\verification.json" -PathType Leaf){return 'report'}
-    foreach($s in 'residue','uninstall','relaunch','upgrade','launch','install') {
-        if(Test-Path -LiteralPath "$dir\reports\$s.started" -PathType Leaf){return $s}
-    }
-    if ((Test-Path -LiteralPath "$dir\logs\bootstrap.log" -PathType Leaf) -and
-       !(Get-Process -Name bloatmark-lab-session -ErrorAction SilentlyContinue) -and
-       (Get-Item -LiteralPath "$dir\logs\bootstrap.log").Length -gt 0){return 'bootstrap failed'}
-    return 'preparing'
+"#;
+const REPLY: &str = r#"
 }
 [string]$progress
 } catch {
@@ -83,30 +75,32 @@ $progress=Invoke-Command -VMId $id -Credential $auth -ErrorAction Stop -ScriptBl
 // disk. Its timeout belongs to this VM alone, separate from the test deadline.
 const SHUTDOWN_LIMIT: Duration = Duration::from_secs(25 * 60);
 
-// A cold Windows setup shares one HDD with the other fresh guest. Give
-// first sign-in 30 minutes, then the runner's 32-minute session allowance
-// plus a short interval for first-logon transport and polling.
-fn run_limit(kind: &str) -> Duration {
-    Duration::from_secs(if crate::alpha::profile(kind) {
-        65 * 60
-    } else {
-        45 * 60
-    })
-}
-
-fn terminal(kind: &str, status: &str, elapsed: Duration, inactive: &mut Option<Duration>) -> bool {
-    if matches!(status, "complete" | "bootstrap failed") || elapsed >= run_limit(kind) {
+fn terminal(
+    patience: Patience,
+    status: &str,
+    elapsed: Duration,
+    inactive: &mut Option<Duration>,
+) -> bool {
+    if matches!(status, "complete" | "bootstrap failed") || elapsed >= patience.limit {
         return true;
     }
     if matches!(status, "off" | "stopping") {
         // Setup may briefly reboot before the verifier has even started.
         // Never issue a stop on the first observation of a transient state.
-        return !crate::alpha::profile(kind)
+        return !patience.restarts
             || elapsed.saturating_sub(*inactive.get_or_insert(elapsed))
                 >= Duration::from_secs(120);
     }
     *inactive = None;
     false
+}
+
+/// A failed query repeats every 45 seconds. Log each new cause once.
+fn fault<'a>(last: &mut Option<String>, error: &'a str) -> Option<&'a str> {
+    (last.as_deref() != Some(error)).then(|| {
+        *last = Some(error.to_owned());
+        error
+    })
 }
 
 fn shutdown_script(identity: &str) -> String {
@@ -178,34 +172,36 @@ struct Record {
     disk: PathBuf,
     guest: Value,
 }
-pub(crate) struct Guest {
+pub(crate) struct Guest<'a> {
     record: Record,
     accounts: Accounts,
+    trial: &'a dyn Trial,
     pub(crate) sample: &'static str,
     pub(crate) evidence: PathBuf,
     started: Option<Instant>,
     previous: String,
+    query_fault: Option<String>,
     inactive_since: Option<Duration>,
     next_probe: Duration,
     shutdown: Shutdown,
     pub(crate) finished: bool,
     pub(crate) outcome: String,
 }
-impl Guest {
+impl<'a> Guest<'a> {
     pub(crate) fn new(
         a: &Audit,
         base: &Base,
-        plan: &Plan,
-        pair: &Pair,
+        trial: &'a dyn Trial,
         previous: Option<&Audit>,
     ) -> Result<Self> {
-        let name = crate::hardware::name(a.owner, pair.name);
-        let dir = a.root.join(pair.name);
+        let sample = trial.name();
+        let name = crate::hardware::name(a.owner, sample);
+        let dir = a.root.join(sample);
         let (id, validated) = if let Some(source) = previous {
             ensure(source.owner == a.owner, "different hardware owner")?;
-            crate::recovery::Attached::approved(source, base, pair.name)?.offline_identity()
+            crate::recovery::Attached::approved(source, base, sample)?.offline_identity()
         } else {
-            crate::hardware::identity(a, pair.name)?
+            crate::hardware::identity(a, sample)?
         };
         cmd(&validated)?;
         let evidence = dir.join("evidence");
@@ -224,10 +220,12 @@ impl Guest {
                 guest: Value::Null,
             },
             accounts: Accounts::new(id),
-            sample: pair.name,
+            trial,
+            sample,
             evidence,
             started: None,
             previous: String::new(),
+            query_fault: None,
             inactive_since: None,
             next_probe: Duration::from_secs(90),
             shutdown: Shutdown::Idle,
@@ -235,16 +233,14 @@ impl Guest {
             outcome: "not_run".into(),
         };
 
-        let injection = Injection {
-            plan,
-            pair,
+        let identity = Identity {
             owner: a.owner,
             vm: id,
             base: &base.digest,
             accounts: &guest.accounts,
         };
         disks::with_volume(&guest.record.disk, base, false, |root| {
-            injection.stage_disk(root)
+            trial.stage(root, &identity)
         })?;
         if previous.is_some() {
             crate::repeat::replace_drive(&validated, &guest.record.disk)?;
@@ -261,7 +257,7 @@ impl Guest {
             &dir.join("inventory.json"),
             &serde_json::to_vec_pretty(&guest.record)?,
         )?;
-        a.note(&format!("{} guest staged with an isolated disk", pair.name))?;
+        a.note(&format!("{} guest staged with an isolated disk", sample))?;
         Ok(guest)
     }
     fn identity(&self) -> Result<String> {
@@ -291,7 +287,11 @@ impl Guest {
     }
     fn observe(&self) -> Result<String> {
         let account = quote(&format!(r"{}\BmOperator", self.accounts.hostname));
-        let query = format!("{}$guestAccount={account}\n{OBSERVE}", self.identity()?);
+        let query = format!(
+            "{}$guestAccount={account}\n{SIGN_IN}{}{REPLY}",
+            self.identity()?,
+            self.trial.query()
+        );
         let progress = powershell(
             &query,
             Some(&self.accounts.operator),
@@ -302,18 +302,11 @@ impl Guest {
                 progress.as_str(),
                 "complete"
                     | "preparing"
-                    | "install"
-                    | "launch"
-                    | "upgrade"
-                    | "relaunch"
-                    | "uninstall"
-                    | "residue"
-                    | "report"
                     | "bootstrap failed"
                     | "guest account pending"
                     | "guest transport pending"
                     | "guest query pending"
-            ),
+            ) || self.trial.stages().contains(&progress.as_str()),
             "unknown guest response",
         )?;
         Ok(progress)
@@ -336,11 +329,11 @@ impl Guest {
         self.shutdown.wait()
     }
 
-    pub(crate) fn step(&mut self, a: &Audit, base: &Base, plan: &Plan) -> Result<()> {
+    pub(crate) fn step(&mut self, a: &Audit, base: &Base) -> Result<()> {
         let elapsed = self.started.ok_or("VM has not been started")?.elapsed();
         if !matches!(self.shutdown, Shutdown::Idle) {
             if self.shutdown.poll()? {
-                self.collect(a, base, plan)?;
+                self.collect(a, base)?;
             }
             return Ok(());
         }
@@ -367,18 +360,32 @@ else {'waiting for heartbeat'}
         } else {
             // Running is not a guarantee of an initialized guest account.
             // Back off during setup. Once signed in, only read progress.
-            let reply = self
-                .observe()
-                .unwrap_or_else(|_| "waiting for guest".into());
+            let reply = match self.observe() {
+                Ok(reply) => {
+                    self.query_fault = None;
+                    reply
+                }
+                Err(e) => {
+                    if let Some(e) = fault(&mut self.query_fault, &e.to_string()) {
+                        let seconds = elapsed.as_secs();
+                        a.note(&format!(
+                            "{} progress query failed at {seconds} s: {e}",
+                            self.sample
+                        ))?;
+                    }
+                    "waiting for guest".into()
+                }
+            };
             let delay = match reply.as_str() {
                 "guest account pending" => 90,
                 "guest transport pending" | "guest query pending" | "waiting for guest" => 45,
-                _ => 12,
+                _ => self.trial.patience().poll,
             };
             self.next_probe = elapsed + Duration::from_secs(delay);
             reply
         };
-        let expire = elapsed >= run_limit(self.sample);
+        let patience = self.trial.patience();
+        let expire = elapsed >= patience.limit;
         if self.previous != status || expire {
             a.note(&format!(
                 "{} after {} s: {status}",
@@ -387,7 +394,7 @@ else {'waiting for heartbeat'}
             ))?;
             self.previous = status.clone();
         }
-        if !terminal(self.sample, &status, elapsed, &mut self.inactive_since) {
+        if !terminal(patience, &status, elapsed, &mut self.inactive_since) {
             return Ok(());
         }
         if expire && status != "complete" {
@@ -400,7 +407,7 @@ else {'waiting for heartbeat'}
         self.request_shutdown()
     }
 
-    fn collect(&mut self, a: &Audit, base: &Base, plan: &Plan) -> Result<()> {
+    fn collect(&mut self, a: &Audit, base: &Base) -> Result<()> {
         // Only the controller thread mounts a disk. Refresh both ownership
         // and the full hardware profile immediately before the read-only mount.
         ensure(
@@ -410,27 +417,16 @@ else {'waiting for heartbeat'}
         self.invoke(&format!("$base={}\n{SNAPSHOT}", q(&base.path)?))?;
         self.finished = true;
         self.outcome = "incomplete".into();
-        let pair = plan
-            .pairs
-            .iter()
-            .find(|p| p.name == self.sample)
-            .ok_or("pair missing")?;
         self.outcome = disks::with_volume(&self.record.disk, base, true, |root| {
-            crate::evidence::collect(
-                root,
-                &self.evidence,
-                pair,
-                &self.record.owner,
-                &self.record.vm_id,
-                &plan.agent,
-            )
+            self.trial
+                .collect(root, &self.evidence, &self.record.owner, &self.record.vm_id)
         })?;
         a.note(&format!("{} evidence: {}", self.sample, self.outcome))?;
         Ok(())
     }
 }
 
-impl Drop for Guest {
+impl Drop for Guest<'_> {
     fn drop(&mut self) {
         if let Err(e) = self.shutdown_created() {
             eprintln!("{} needs manual shutdown inspection: {e}", self.sample);
@@ -441,14 +437,27 @@ impl Drop for Guest {
 #[cfg(test)]
 mod tests {
     use super::{CHECK, SHUTDOWN_LIMIT, Shutdown, shutdown_script};
+    use crate::trial::matrix_patience;
     use std::{sync::mpsc, time::Duration};
 
     #[test]
-    fn cold_alpha_guests_get_a_full_session_after_oobe() {
-        for kind in [crate::alpha::INSTALL, crate::alpha::UPGRADE] {
+    fn cold_full_app_guests_get_a_full_session_after_oobe() {
+        for kind in [
+            crate::alpha::INSTALL,
+            crate::alpha::UPGRADE,
+            crate::release::UPGRADE,
+            crate::release::NEXT,
+            "folder-cyrillic",
+            "folder-mixed",
+        ] {
             let mut inactive = None;
             let mut done = |time, status| {
-                super::terminal(kind, status, Duration::from_secs(time), &mut inactive)
+                super::terminal(
+                    matrix_patience(kind),
+                    status,
+                    Duration::from_secs(time),
+                    &mut inactive,
+                )
             };
             for (time, state) in [
                 (138, "guest transport pending"),
@@ -469,11 +478,24 @@ mod tests {
             assert!(done(100, "bootstrap failed"));
         }
         assert!(super::terminal(
-            "cedar",
+            matrix_patience("cedar"),
             "preparing",
             Duration::from_secs(2700),
             &mut None
         ));
+    }
+
+    #[test]
+    fn a_failed_progress_query_is_reported_once_per_cause() {
+        let mut last = None;
+        let timeout = "Windows administration command timed out";
+        assert_eq!(super::fault(&mut last, timeout), Some(timeout));
+        assert_eq!(super::fault(&mut last, timeout), None);
+        assert_eq!(
+            super::fault(&mut last, "unknown guest response"),
+            Some("unknown guest response")
+        );
+        assert_eq!(super::fault(&mut last, timeout), Some(timeout));
     }
 
     #[test]
@@ -533,9 +555,11 @@ mod tests {
 
     #[test]
     fn management_has_no_remote_install_path() {
-        assert!(!super::OBSERVE.contains("msiexec"));
-        assert!(!super::OBSERVE.contains("Start-Process"));
-        assert!(super::OBSERVE.contains("-VMId $id"));
+        for part in [super::SIGN_IN, super::REPLY] {
+            assert!(!part.contains("msiexec"));
+            assert!(!part.contains("Start-Process"));
+        }
+        assert!(super::SIGN_IN.contains("-VMId $id"));
         assert!(super::CHECK.contains("$vm.Notes -cne $notes"));
         assert!(super::CHECK.contains("$hdds[0].Path -ne $disk"));
         assert!(super::CHECK.contains("Get-VMNetworkAdapter"));

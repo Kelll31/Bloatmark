@@ -1,6 +1,9 @@
 //! Fixed, offline Cedar and Bloatmark verification stages. No install or payload operation
 //! is possible unless the dedicated verification guest enrollment is valid.
 #[cfg(windows)]
+use bloatmark_packaging::folder::Trial;
+
+#[cfg(windows)]
 fn main() -> std::process::ExitCode {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     let result = match args.as_slice() {
@@ -16,9 +19,25 @@ fn main() -> std::process::ExitCode {
         [name, stage] if name == "alpha-upgrade" => {
             bloatmark_packaging::run_alpha_upgrade_stage(stage.to_str().unwrap_or_default())
         }
+        [name, stage] if name == "release-upgrade" => {
+            bloatmark_packaging::run_release_upgrade_stage(stage.to_str().unwrap_or_default())
+        }
+        [name, stage] if name == "release-next" => {
+            bloatmark_packaging::run_release_next_stage(stage.to_str().unwrap_or_default())
+        }
+        [name, stage]
+            if name
+                .to_str()
+                .is_some_and(|name| Trial::find(name).is_some()) =>
+        {
+            bloatmark_packaging::run_folder_stage(
+                name.to_str().unwrap_or_default(),
+                stage.to_str().unwrap_or_default(),
+            )
+        }
         _ => {
             eprintln!(
-                "Usage: bloatmark-verify-guest [bloatmark|alpha-install|alpha-upgrade] install|launch|upgrade|relaunch|uninstall|residue"
+                "Usage: bloatmark-verify-guest [bloatmark|alpha-install|alpha-upgrade|release-upgrade|release-next|folder-cyrillic|folder-mixed] install|launch|upgrade|relaunch|uninstall|residue"
             );
             return 2.into();
         }

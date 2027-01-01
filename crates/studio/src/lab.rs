@@ -3,6 +3,7 @@
 mod views;
 pub(super) use views::{diagnostics, history, view};
 
+use crate::picker;
 use bloatmark_core::{DEMO_A, DEMO_B, Metric, Series, summarize};
 use bloatmark_lab::{self as backend, Doctor, RunControl};
 use iced::{Subscription, Task};
@@ -374,13 +375,13 @@ impl Lab {
             Message::Pick(which) if !self.stage.active() => {
                 return Task::perform(
                     async move {
-                        let picker = rfd::FileDialog::new();
+                        let dialog = rfd::FileDialog::new();
                         match which {
-                            Pick::Out => picker.pick_folder(),
+                            Pick::Out => picker::folder(dialog),
                             Pick::Journal => {
-                                picker.add_filter("JSON Lines", &["jsonl"]).pick_file()
+                                picker::file(dialog.add_filter("JSON Lines", &["jsonl"]))
                             }
-                            _ => picker.add_filter("TOML", &["toml"]).pick_file(),
+                            _ => picker::file(dialog.add_filter("TOML", &["toml"])),
                         }
                     },
                     move |path| Message::Selected(which, path),

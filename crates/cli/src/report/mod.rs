@@ -1,7 +1,6 @@
 mod bundle;
 mod definitions;
 mod phases;
-mod style;
 mod trends;
 mod visual;
 use crate::{Result, files, pack};
@@ -9,19 +8,13 @@ use bloatmark_core::{
     Comparison, DEMO_PLAN, Kind, Metric as M, Series, Stats, Unit, pilot, summarize,
 };
 use bloatmark_i18n::Lang;
+pub use bloatmark_report::esc;
+use bloatmark_report::style;
 use bundle::Report;
 pub use bundle::{fonts, pilot_comparison, public_comparison, public_report, write};
 pub use definitions::method;
 use std::fmt::Write as _;
 pub use visual::badge;
-
-pub fn esc(s: &str) -> String {
-    s.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
-        .replace('\'', "&#39;")
-}
 
 pub(super) fn image_name(stem: &str, default: Lang, language: Lang) -> String {
     if language == default {
@@ -176,7 +169,7 @@ pub fn summary(c: &Comparison, lang: Lang) -> String {
         writeln!(out, "{} · {} ≠ {}", d.field, d.base, d.candidate).unwrap()
     }
     for (&m, r) in &c.metrics {
-        writeln!(
+        write!(
             out,
             "{} · {} → {} · {} · n={}/{}",
             m.title(lang),
@@ -187,6 +180,21 @@ pub fn summary(c: &Comparison, lang: Lang) -> String {
             r.candidate.n
         )
         .unwrap();
+        if r.ranges_overlap && r.delta.is_some_and(|d| d != 0.) {
+            let range = |s: &bloatmark_core::Stats| {
+                let limit = |v: Option<i64>| value(m, v.map(|n| n as f64), false, lang);
+                format!("{}–{}", limit(s.min), limit(s.max))
+            };
+            write!(
+                out,
+                " · {} (A {}, B {})",
+                lang.t("browser_overlap"),
+                range(&r.base),
+                range(&r.candidate)
+            )
+            .unwrap();
+        }
+        out.push('\n');
     }
     out
 }

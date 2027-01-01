@@ -19,9 +19,10 @@ pub struct Cli {
     /// Select a local database. Synthetic and measured series use separate files.
     #[arg(long, global = true)]
     pub db: Option<PathBuf>,
-    /// Private, content-addressed package payload directory.
-    #[arg(long, global = true, default_value = ".bloatmark/objects")]
-    pub store: PathBuf,
+    /// Private, content-addressed package payload directory. The default is
+    /// in the user profile and is shared with Studio.
+    #[arg(long, global = true)]
+    pub store: Option<PathBuf>,
     #[command(subcommand)]
     pub command: Command,
 }
@@ -126,6 +127,31 @@ pub enum PlanCmd {
         #[arg(long)]
         out: PathBuf,
     },
+    /// Decide every undecided entry at once. Protected files stay undecided.
+    DecidePending {
+        plan: PathBuf,
+        decision: Decision,
+        #[arg(long, default_value = "operator")]
+        actor: String,
+        #[arg(long, default_value = "Batch review")]
+        note: String,
+        #[arg(long)]
+        out: PathBuf,
+    },
+    Product {
+        plan: PathBuf,
+        #[command(flatten)]
+        product: ProductArgs,
+        #[arg(long, conflicts_with = "icon")]
+        no_icon: bool,
+        /// Replaces the shortcuts. Format: NAME|app/Program.exe|ARGUMENTS
+        #[arg(long)]
+        shortcut: Vec<String>,
+        #[arg(long, conflicts_with = "shortcut")]
+        no_shortcuts: bool,
+        #[arg(long)]
+        out: PathBuf,
+    },
     Reapply {
         plan: PathBuf,
         previous: PathBuf,
@@ -134,6 +160,21 @@ pub enum PlanCmd {
         #[arg(long)]
         out: PathBuf,
     },
+}
+
+/// Product data Windows shows for the installed program.
+#[derive(Args)]
+pub struct ProductArgs {
+    #[arg(long)]
+    pub name: Option<String>,
+    #[arg(long)]
+    pub publisher: Option<String>,
+    #[arg(long)]
+    pub website: Option<String>,
+    #[arg(long)]
+    pub support: Option<String>,
+    #[arg(long)]
+    pub icon: Option<PathBuf>,
 }
 
 #[derive(Args)]
@@ -213,6 +254,8 @@ pub enum PackageCmd {
         version: String,
         #[arg(long)]
         authorized: bool,
+        #[command(flatten)]
+        product: ProductArgs,
         #[arg(long)]
         out: PathBuf,
     },
@@ -232,9 +275,26 @@ pub enum PackageCmd {
         #[arg(long)]
         out: PathBuf,
     },
-    Inspect {
+    /// Check a package built here against its own rules.
+    Inspect { msi: PathBuf },
+    /// Show what any MSI contains. The package is only read.
+    Show {
         msi: PathBuf,
+        /// Also write the report to a new HTML file.
+        #[arg(long = "out", id = "html_out", value_name = "FILE")]
+        out: Option<PathBuf>,
     },
+    /// Compare two MSI packages, the older one first.
+    Compare {
+        before: PathBuf,
+        after: PathBuf,
+        /// Also write the report to a new HTML file.
+        #[arg(long = "out", id = "html_out", value_name = "FILE")]
+        out: Option<PathBuf>,
+    },
+    /// Check any MSI in separate virtual machines.
+    #[command(subcommand)]
+    Exam(ExamCmd),
     Verify {
         build: PathBuf,
         #[arg(long)]
@@ -255,6 +315,40 @@ pub enum PackageCmd {
         msi: PathBuf,
         #[arg(long)]
         out: PathBuf,
+    },
+}
+#[derive(Subcommand)]
+pub enum ExamCmd {
+    /// Copy the package into a new folder for the check. Nothing is installed.
+    Prepare {
+        msi: PathBuf,
+        /// Up to 40 lowercase letters, digits and hyphens.
+        #[arg(long = "name", id = "exam_name", value_name = "NAME")]
+        name: String,
+        /// Earlier version, to check the upgrade as well.
+        #[arg(long = "previous", id = "exam_previous", value_name = "MSI")]
+        previous: Option<PathBuf>,
+        /// Setup parameter, kept in the files of the check. Can be repeated.
+        #[arg(long = "parameter", value_name = "NAME=VALUE")]
+        parameters: Vec<String>,
+        /// Installed program to start, for example bin\\app.exe.
+        #[arg(long)]
+        program: Option<String>,
+        /// Folder of all checks.
+        #[arg(
+            long = "out",
+            id = "exam_out",
+            value_name = "DIR",
+            default_value = "out/exam"
+        )]
+        out: PathBuf,
+    },
+    /// Show the result of a finished check.
+    Report {
+        result: PathBuf,
+        /// Also write the report to a new HTML file.
+        #[arg(long = "out", id = "html_out", value_name = "FILE")]
+        out: Option<PathBuf>,
     },
 }
 #[derive(Subcommand)]

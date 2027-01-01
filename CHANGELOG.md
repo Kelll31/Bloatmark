@@ -1,8 +1,23 @@
 # Changelog
 
-## Unreleased
+## [0.1.0-alpha.2](https://github.com/Kelll31/Bloatmark/releases/tag/v0.1.0-alpha.2) · 2027-01-01
 
 The desktop, command-line example and offline pages now compare [7-Zip 26.06 and 26.07](docs/7ZIP.md). The data comes from six fresh Windows 11 guests. Use `demo --fixture cedar` for the separate synthetic database, training plan and budget checks. Previously published Alpha 1 packages are unchanged.
+
+* Studio and the command line now package [ordinary folders](docs/STUDIO.md#create-and-build-an-owned-portable-application). Names may contain spaces, parentheses, Cyrillic and other scripts. Set the product name, publisher, links, icon and several Start menu shortcuts. Two test applications, one with Russian names and one with mixed scripts, passed installation, repair, upgrade and removal in Windows 11 virtual machines.
+* Studio and the command line now [open any MSI and compare two](docs/STUDIO.md#open-and-compare-msi-packages): files, registry, services, shortcuts, setup actions, upgrade rules and all tables. They say what happens when one is installed over the other, and save the result as an HTML report. The packages are only read.
+* Any MSI can now be [checked in virtual machines](docs/STUDIO.md#check-an-msi-in-virtual-machines): installation, start, repair, upgrade with the program open, removal and leftovers. Studio and the command line prepare the check and turn its result into a report. A separate Hyper-V tool runs it.
+* Added a [developer mode](docs/WINDOWS-TESTS.md#developer-mode) that plays scripts of clicks and typing on the real pages and saves pictures.
+* Studio now says in the chosen language that a plan file already exists, and names the source digest as such.
+* The private file store moved to the Windows profile and is shared by Studio and the command line. Plans with files in an older project store still build.
+* An import error now names every file that cannot be packaged, and the build page lists what was left out.
+* Added a release builder for the [installer](docs/ALPHA2-MSI.md). It takes the file list from a verified portable directory. The UpgradeCode is the one Alpha 1 was published with.
+* Gave every prerelease its own Windows Installer number and file version, so Windows can order them.
+* Corrected the text about the time after the window closes. The lab does not look for background processes there yet, so its zeros prove nothing.
+* Stopped ranking and highlighting changes whose observed ranges overlap. The command-line comparison now prints both ranges for them.
+* Added a note about disk encryption and Windows setup during the 7-Zip measurements to the comparison window, the offline report and the [method](docs/7ZIP.md#windows-activity-during-the-measurements).
+* Made keyboard shortcuts work with Caps Lock and a Russian layout.
+* The command line now says when an input file is missing, or when it is the read-only 7-Zip study.
 
 ## [0.1.0-alpha.1](https://github.com/Kelll31/Bloatmark/releases/tag/v0.1.0-alpha.1) · 2026-12-30
 

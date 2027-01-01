@@ -11,8 +11,10 @@ use windows_sys::Win32::Security::{
     GetTokenInformation, TOKEN_QUERY, TokenElevation, TokenElevationType, TokenElevationTypeDefault,
 };
 use windows_sys::Win32::System::ApplicationInstallationAndServicing::{
-    INSTALLPROPERTY_PRODUCTICON, INSTALLPROPERTY_VERSIONSTRING, INSTALLSTATE_DEFAULT,
-    INSTALLSTATE_UNKNOWN, MsiEnumRelatedProductsW, MsiGetProductInfoW, MsiQueryProductStateW,
+    INSTALLPROPERTY_HELPLINK, INSTALLPROPERTY_INSTALLEDPRODUCTNAME, INSTALLPROPERTY_PRODUCTICON,
+    INSTALLPROPERTY_PUBLISHER, INSTALLPROPERTY_URLINFOABOUT, INSTALLPROPERTY_VERSIONSTRING,
+    INSTALLSTATE_DEFAULT, INSTALLSTATE_UNKNOWN, MsiEnumRelatedProductsW, MsiGetProductInfoW,
+    MsiQueryProductStateW,
 };
 use windows_sys::Win32::System::Registry::*;
 use windows_sys::Win32::System::SystemServices::SERVICE_USERSERVICE_INSTANCE;
@@ -56,6 +58,10 @@ fn product_info(product: &str, property: &'static str) -> Result<String> {
     let key = match property {
         "version" => INSTALLPROPERTY_VERSIONSTRING,
         "icon" => INSTALLPROPERTY_PRODUCTICON,
+        "name" => INSTALLPROPERTY_INSTALLEDPRODUCTNAME,
+        "publisher" => INSTALLPROPERTY_PUBLISHER,
+        "website" => INSTALLPROPERTY_URLINFOABOUT,
+        "support" => INSTALLPROPERTY_HELPLINK,
         _ => return Err(fail("unexpected installer property")),
     };
     let mut value = [0u16; 1024];
@@ -74,6 +80,23 @@ fn product_info(product: &str, property: &'static str) -> Result<String> {
 
 pub(super) fn msi_version(product: &str) -> Result<String> {
     product_info(product, "version")
+}
+
+/// What Windows shows in its list of installed programs.
+pub(super) fn product_details(code: &str, expected: &crate::Product) -> Result<()> {
+    for (property, value) in [
+        ("name", &expected.name),
+        ("publisher", &expected.publisher),
+        ("website", &expected.website),
+        ("support", &expected.support),
+    ] {
+        if product_info(code, property)? != *value {
+            return Err(fail(&format!(
+                "registered product {property} differs from the approved plan"
+            )));
+        }
+    }
+    Ok(())
 }
 
 pub(super) fn product_icon(product: &str) -> Result<()> {

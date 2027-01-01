@@ -83,11 +83,73 @@ pub(crate) fn load_json(path: &Path) -> Result<Value> {
     Ok(serde_json::from_slice(&fs::read(path)?)?)
 }
 
+pub(crate) fn read_installer(path: &Path) -> Result<Vec<u8>> {
+    const LIMIT: u64 = 128 * 1024 * 1024;
+    regular(path)?;
+    let file = File::open(path)?;
+    let meta = file.metadata()?;
+    ensure(
+        meta.is_file() && (1..=LIMIT).contains(&meta.len()),
+        "invalid installer size or type",
+    )?;
+    let mut bytes = Vec::with_capacity(meta.len() as usize);
+    file.take(LIMIT + 1).read_to_end(&mut bytes)?;
+    ensure(
+        bytes.len() as u64 == meta.len(),
+        "installer changed while it was read",
+    )?;
+    Ok(bytes)
+}
+
+/// One output directory of the native builder with a matching receipt.
+pub(crate) struct Built {
+    pub(crate) msi: PathBuf,
+    pub(crate) bytes: Vec<u8>,
+    pub(crate) sha256: String,
+    pub(crate) receipt: Value,
+}
+
+impl Built {
+    pub(crate) fn open(dir: &Path) -> Result<Self> {
+        let msi = dir.join("package.msi");
+        let receipt = load_json(&dir.join("build.json"))?;
+        let bytes = read_installer(&msi)?;
+        let sha256 = digest(&bytes);
+        ensure(
+            receipt["schema_version"] == 1
+                && receipt["file"] == "package.msi"
+                && receipt["backend"] == "native"
+                && receipt["database_api"] == "passed"
+                && receipt["sha256"] == sha256,
+            "build receipt and MSI disagree",
+        )?;
+        Ok(Self {
+            msi,
+            bytes,
+            sha256,
+            receipt,
+        })
+    }
+}
+
+/// The layout every complete Bloatmark package shares, whatever its version.
+pub(crate) fn desktop_layout(info: &bloatmark_packaging::Inspection) -> bool {
+    info.arch == "x64"
+        && info.custom_actions == 0
+        && ["Shortcut", "Icon", "CreateFolder"]
+            .iter()
+            .all(|table| info.tables.iter().any(|name| name.as_str() == *table))
+}
+
 #[derive(Clone, Debug, Serialize)]
 pub(crate) struct Package {
     pub(crate) msi: PathBuf,
     pub(crate) sha256: String,
     pub(crate) exe_sha256: String,
+    // Absent for the lab and alpha pairs, whose published plan pins must keep
+    // the same serialized bytes.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) sums_sha256: Option<String>,
     pub(crate) version: String,
     pub(crate) product: String,
     pub(crate) family: String,
@@ -146,6 +208,7 @@ fn package(dir: &str, app: &str, version: &str) -> Result<Package> {
         msi,
         sha256: digest,
         exe_sha256: payload.into(),
+        sums_sha256: None,
         version: version.into(),
         product: info["product_code"]
             .as_str()
@@ -175,7 +238,10 @@ impl Pair {
     pub(crate) fn job(&self) -> Value {
         let mut job = serde_json::json!({"schema_version":1,
             "baseline_sha256":self.a.sha256,"candidate_sha256":self.b.sha256});
-        if self.name == "bloatmark" || crate::alpha::profile(self.name) {
+        if crate::release::profile(self.name) {
+            job["baseline_sums_sha256"] = self.a.sums_sha256.clone().into();
+            job["candidate_sums_sha256"] = self.b.sums_sha256.clone().into();
+        } else if self.name == "bloatmark" || crate::alpha::application(self.name) {
             job["baseline_exe_sha256"] = Value::String(self.a.exe_sha256.clone());
             job["candidate_exe_sha256"] = Value::String(self.b.exe_sha256.clone());
         }
@@ -302,9 +368,6 @@ impl Plan {
             controller: sha(&std::env::current_exe()?)?,
             pairs,
         })
-    }
-    pub(crate) fn pin(&self) -> Result<String> {
-        Ok(digest(&serde_json::to_vec(self)?))
     }
 }
 

@@ -2,14 +2,14 @@
 
 [Download the MSI](https://github.com/Kelll31/Bloatmark/releases/download/v0.1.0-alpha.1/Bloatmark-0.1.0-alpha.1-windows-x64.msi) · [MSI checksum](https://github.com/Kelll31/Bloatmark/releases/download/v0.1.0-alpha.1/Bloatmark-0.1.0-alpha.1-windows-x64.msi.sha256) · [Portable ZIP](https://github.com/Kelll31/Bloatmark/releases/download/v0.1.0-alpha.1/Bloatmark-0.1.0-alpha.1-windows-x64.zip) · [Release notes](https://github.com/Kelll31/Bloatmark/releases/tag/v0.1.0-alpha.1)
 
-Alpha 1 is a test build. The Windows binaries and installer have no Authenticode signature. The ZIP and MSI contain the same application files, including both executables, offline guides, synthetic Cedar data, licenses and notices. No virtual disks, lab agents or private measurements ship in either download.
+Alpha 1 is a test build. The Windows binaries and installer have no Authenticode signature. The ZIP and MSI contain the same application files, including all three executables, offline guides, synthetic Cedar data, licenses and notices. No virtual disks, lab agents or private measurements ship in either download.
 
 ## Install or remove
 
 1. Check the SHA-256 below before running the MSI. The per-machine install asks for administrator approval. It installs to `C:\Program Files\Bloatmark` and creates **Bloatmark** and **Bloatmark Studio** in the Start menu.
 2. Launch **Bloatmark** as a standard user. Choose **Open demo** to compare two synthetic releases. Start **Bloatmark Studio** to review the sample plan.
 3. Save your own work outside Program Files. When importing a folder in Studio, choose a writable object store. The portable ZIP is convenient for working in a single user-owned folder.
-4. To remove the installation, open **Settings → Apps → Installed apps → Bloatmark Alpha 1 → Uninstall**. Save any work and close both applications first.
+4. To remove the installation, save your work, close both applications and open **Settings → Apps → Installed apps → Bloatmark Alpha 1 → Uninstall**. To reset preferences, remove only `language.txt` and `appearance.json` from `%LOCALAPPDATA%\Bloatmark`. Keep the `objects` folder if you have used [Alpha 2](ALPHA2-MSI.md), including the portable version. Studio needs those files to rebuild saved plans.
 
 ## Identify this exact package
 

@@ -1,6 +1,8 @@
 //! Accept only predefined verification jobs. Never derive paths, processes,
 //! users, commands, or privilege decisions from a guest-generated report.
-use bloatmark_packaging::release::{ALPHA_SHA256, NEXT_SHA256, PREVIOUS_SHA256};
+use bloatmark_packaging::release::{
+    ALPHA_SHA256, NEXT_SHA256, PREVIOUS_SHA256, PUBLISHED_SUMS_SHA256,
+};
 use bloatmark_packaging::{MATRIX, Verification};
 use serde::Deserialize;
 
@@ -42,6 +44,10 @@ pub enum Kind {
     Bloatmark,
     AlphaInstall,
     AlphaUpgrade,
+    ReleaseUpgrade,
+    ReleaseNext,
+    FolderCyrillic,
+    FolderMixed,
 }
 
 fn single_line(bytes: &[u8]) -> &[u8] {
@@ -58,6 +64,10 @@ impl Kind {
             b"bloatmark" => Ok(Self::Bloatmark),
             b"alpha-install" => Ok(Self::AlphaInstall),
             b"alpha-upgrade" => Ok(Self::AlphaUpgrade),
+            b"release-upgrade" => Ok(Self::ReleaseUpgrade),
+            b"release-next" => Ok(Self::ReleaseNext),
+            b"folder-cyrillic" => Ok(Self::FolderCyrillic),
+            b"folder-mixed" => Ok(Self::FolderMixed),
             _ => Err("invalid product selector".into()),
         }
     }
@@ -67,14 +77,16 @@ impl Kind {
             Self::Bloatmark => "bloatmark",
             Self::AlphaInstall => "alpha-install",
             Self::AlphaUpgrade => "alpha-upgrade",
+            Self::ReleaseUpgrade => "release-upgrade",
+            Self::ReleaseNext => "release-next",
+            Self::FolderCyrillic => "folder-cyrillic",
+            Self::FolderMixed => "folder-mixed",
         }
     }
     pub fn args(self, stage: Stage) -> Vec<&'static str> {
         match self {
             Self::Cedar => vec![stage.name],
-            Self::Bloatmark | Self::AlphaInstall | Self::AlphaUpgrade => {
-                vec![self.name(), stage.name]
-            }
+            _ => vec![self.name(), stage.name],
         }
     }
 }
@@ -161,25 +173,19 @@ pub struct Job {
     pub candidate_sha256: String,
     baseline_exe_sha256: Option<String>,
     candidate_exe_sha256: Option<String>,
+    baseline_sums_sha256: Option<String>,
+    candidate_sums_sha256: Option<String>,
 }
 
 impl Job {
     pub fn parse(kind: Kind, bytes: &[u8]) -> Result<Self> {
         let job: Self = serde_json::from_slice(bytes).map_err(|_| "invalid job schema")?;
-        let pair_ok = match (kind, &job.baseline_exe_sha256, &job.candidate_exe_sha256) {
-            (Kind::Cedar, None, None) => {
-                let v: serde_json::Value =
-                    serde_json::from_slice(bytes).map_err(|_| "invalid Cedar job")?;
-                v.as_object().is_some_and(|o| o.len() == 3)
-            }
-            (Kind::Bloatmark, Some(a), Some(b)) => a != b && digest(a) && digest(b),
-            // These are directional. A test of replacing Alpha 1 cannot count
-            // as an upgrade to Alpha 1 or vice versa.
-            (Kind::AlphaInstall, Some(a), Some(b)) => a == ALPHA_SHA256 && b == NEXT_SHA256,
-            (Kind::AlphaUpgrade, Some(a), Some(b)) => a == PREVIOUS_SHA256 && b == ALPHA_SHA256,
-            _ => false,
-        };
-        if !pair_ok
+        // An explicit null reads as an absent field, so count the fields too.
+        let raw: serde_json::Value =
+            serde_json::from_slice(bytes).map_err(|_| "invalid job schema")?;
+        let fields = if kind == Kind::Cedar { 3 } else { 5 };
+        if raw.as_object().is_none_or(|o| o.len() != fields)
+            || !job.pair_matches(kind)
             || job.schema_version != 1
             || job.baseline_sha256 == job.candidate_sha256
             || !digest(&job.baseline_sha256)
@@ -190,6 +196,39 @@ impl Job {
             );
         }
         Ok(job)
+    }
+
+    fn pair_matches(&self, kind: Kind) -> bool {
+        let exe = (&self.baseline_exe_sha256, &self.candidate_exe_sha256);
+        let sums = (&self.baseline_sums_sha256, &self.candidate_sums_sha256);
+        match (kind, exe, sums) {
+            (Kind::Cedar, (None, None), (None, None)) => true,
+            (
+                Kind::Bloatmark | Kind::FolderCyrillic | Kind::FolderMixed,
+                (Some(a), Some(b)),
+                (None, None),
+            ) => a != b && digest(a) && digest(b),
+            // These are directional. A test of replacing Alpha 1 cannot count
+            // as an upgrade to Alpha 1 or vice versa.
+            (Kind::AlphaInstall, (Some(a), Some(b)), (None, None)) => {
+                a == ALPHA_SHA256 && b == NEXT_SHA256
+            }
+            (Kind::AlphaUpgrade, (Some(a), Some(b)), (None, None)) => {
+                a == PREVIOUS_SHA256 && b == ALPHA_SHA256
+            }
+            // Only the published list is known in advance. The operator's pin
+            // approves the other two, so a job may not swap in Alpha 1 there.
+            (Kind::ReleaseUpgrade, (None, None), (Some(a), Some(b))) => {
+                a == PUBLISHED_SUMS_SHA256 && b != a && digest(b)
+            }
+            (Kind::ReleaseNext, (None, None), (Some(a), Some(b))) => {
+                a != b
+                    && [a, b]
+                        .iter()
+                        .all(|s| digest(s) && *s != PUBLISHED_SUMS_SHA256)
+            }
+            _ => false,
+        }
     }
 }
 

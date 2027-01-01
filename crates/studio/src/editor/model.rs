@@ -1,5 +1,5 @@
 use super::labels;
-use bloatmark_packaging::{Decision, Lint, Plan};
+use bloatmark_packaging::{Decision, Lint, Plan, Product, Shortcut};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
@@ -305,8 +305,82 @@ impl Index {
     }
 }
 
+/// Inverse of one confirmed action. Product data is kept only by the actions
+/// that replace it as a whole.
+#[derive(Clone)]
+struct Step {
+    decisions: Vec<(usize, Decision)>,
+    product: Option<ProductStep>,
+}
+
+type ProductData = (Option<Product>, Vec<Shortcut>);
+
+/// Product data replaced by an earlier plan.
+#[derive(Clone)]
+struct ProductStep {
+    before: ProductData,
+    after: ProductData,
+}
+
+impl ProductStep {
+    /// Bring back every field the reuse replaced. Fields edited since then
+    /// are newer than this step and stay as the operator left them.
+    fn revert(self, plan: &mut Plan) {
+        fn restore<T: PartialEq>(now: &mut T, before: T, after: &T) {
+            if now == after {
+                *now = before;
+            }
+        }
+        let ((before, links), (after, reused)) = (self.before, self.after);
+        restore(&mut plan.shortcuts, links, &reused);
+        if let (Some(now), Some(before), Some(after)) = (&mut plan.product, before, after) {
+            restore(&mut now.name, before.name, &after.name);
+            restore(&mut now.publisher, before.publisher, &after.publisher);
+            restore(&mut now.website, before.website, &after.website);
+            restore(&mut now.support, before.support, &after.support);
+            restore(&mut now.icon, before.icon, &after.icon);
+        }
+    }
+}
+
+/// Folder project with product data for offline previews. It has no source
+/// digest and no stored files, so it can never be built.
+pub(super) fn product_demo() -> Plan {
+    let mut plan = desktop_demo();
+    plan.schema_version = 2;
+    plan.kind = "portable".into();
+    for entry in &mut plan.entries {
+        if entry.kind == "user_data" {
+            entry.target = entry.target.replacen("profile/", "app/data/", 1);
+            entry.reason = "sensitive".into();
+        }
+    }
+    plan.entries
+        .retain(|e| matches!(e.kind.as_str(), "file" | "user_data"));
+    plan.history.clear();
+    plan.product = Some(Product {
+        name: "Cedar Notes".into(),
+        publisher: "Cedar demo".into(),
+        website: "https://example.org/cedar".into(),
+        ..Default::default()
+    });
+    plan.shortcuts = plan
+        .programs()
+        .first()
+        .map(|target| Shortcut {
+            name: "Cedar Notes".into(),
+            target: (*target).into(),
+            arguments: "--new-window".into(),
+        })
+        .into_iter()
+        .collect();
+    plan
+}
+
 pub(super) struct ReusePreview {
     pub(super) previous: Plan,
+    /// The earlier plan also replaces the product data and shortcuts.
+    pub(super) product: bool,
     pub(super) matches: Vec<(usize, Decision)>,
     pub(super) changed_hashes: Vec<usize>,
     pub(super) remaining: usize,
@@ -319,7 +393,7 @@ pub(crate) struct Project {
     pub(crate) lint: Lint,
     pub(crate) dirty: bool,
     /// Store the inverse operation, not a second copy of the complete payload.
-    undo: Vec<Vec<(usize, Decision)>>,
+    undo: Vec<Step>,
 }
 
 impl Project {
@@ -419,14 +493,33 @@ impl Project {
             .collect();
         let previous = self.apply(&requested, actor, note)?;
         if !previous.is_empty() {
-            self.undo.push(previous);
+            self.undo.push(Step {
+                decisions: previous,
+                product: None,
+            });
         }
         Ok(())
     }
 
+    /// Edit product data in place. The plan stays readable at every keystroke,
+    /// and unfinished fields only show up as blockers.
+    pub(super) fn edit_product(&mut self, change: impl FnOnce(&mut Product, &mut Vec<Shortcut>)) {
+        let Some(product) = &mut self.plan.product else {
+            return;
+        };
+        change(product, &mut self.plan.shortcuts);
+        self.dirty = true;
+        self.recheck();
+    }
+
     pub(crate) fn undo(&mut self, actor: &str, note: &str) -> Result<(), String> {
-        if let Some(previous) = self.undo.last().cloned() {
-            self.apply(&previous, actor, note)?;
+        if let Some(step) = self.undo.last().cloned() {
+            self.apply(&step.decisions, actor, note)?;
+            if let Some(product) = step.product {
+                product.revert(&mut self.plan);
+                self.dirty = true;
+                self.recheck();
+            }
             self.undo.pop();
         }
         Ok(())
@@ -461,6 +554,7 @@ impl Project {
             }
         }
         Ok(ReusePreview {
+            product: (&next.product, &next.shortcuts) != (&self.plan.product, &self.plan.shortcuts),
             previous,
             matches,
             changed_hashes,
@@ -473,7 +567,13 @@ impl Project {
         let count = next
             .reapply(previous, actor.trim())
             .map_err(|e| e.to_string())?;
-        if count > 0 {
+        let product = ((&next.product, &next.shortcuts)
+            != (&self.plan.product, &self.plan.shortcuts))
+            .then(|| ProductStep {
+                before: (self.plan.product.clone(), self.plan.shortcuts.clone()),
+                after: (next.product.clone(), next.shortcuts.clone()),
+            });
+        if count > 0 || product.is_some() {
             let before = self
                 .plan
                 .entries
@@ -483,9 +583,10 @@ impl Project {
                 .filter(|(_, (a, b))| a.decision != b.decision)
                 .map(|(i, (a, _))| (i, a.decision))
                 .collect::<Vec<_>>();
-            if !before.is_empty() {
-                self.undo.push(before);
-            }
+            self.undo.push(Step {
+                decisions: before,
+                product,
+            });
             self.plan = next;
             self.dirty = true;
             self.index.marked.clear();

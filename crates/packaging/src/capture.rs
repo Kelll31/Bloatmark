@@ -43,6 +43,8 @@ pub fn capture(info: &Inspection, install: &[Change], first_launch: &[Change]) -
         arch: info.arch.clone(),
         scope: info.install_scope.clone(),
         upgrade_code: project::upgrade_code(&info.app_id),
+        product: None,
+        shortcuts: Vec::new(),
         entries,
         history: Vec::new(),
     };

@@ -1,5 +1,5 @@
 use super::{
-    Dialog, Filter, Layer, List, Message, Page, Pick, Project, State,
+    Dialog, Field, Filter, Layer, List, Message, Page, Pick, Project, State,
     widgets::{SEARCH, Windows},
 };
 use crate::{Route, ui::Ui};
@@ -123,7 +123,7 @@ impl State {
                 }
                 Task::none()
             }
-            Some(Dialog::Batch(ids)) => self.decide(&ids, Decision::Exclude, ui),
+            Some(Dialog::Batch(ids, decision, _)) => self.decide(&ids, decision, ui),
             Some(Dialog::Reuse(preview)) => {
                 match self.project.reapply(&preview.previous, &self.actor) {
                     Ok(n) => {
@@ -135,6 +135,10 @@ impl State {
                 self.windows.jump(List::Changes, 0)
             }
             Some(Dialog::Portable) => self.import_folder(),
+            Some(Dialog::Rejected(_)) => {
+                self.dialog = Some(Dialog::Portable);
+                Task::none()
+            }
             Some(Dialog::Export) => self.pick(Pick::Export, ui),
             _ => Task::none(),
         }
@@ -149,7 +153,7 @@ impl State {
             Page::Capture => List::Evidence,
             Page::History => List::History,
             Page::Build => List::Blockers,
-            Page::Checks => return Task::none(),
+            Page::Product | Page::Checks => return Task::none(),
         };
         self.windows.restore(list)
     }
@@ -166,8 +170,40 @@ impl State {
                 self.windows.restore(List::Blockers),
                 self.windows.restore(List::Manifest),
             ]),
-            Page::Checks => Task::none(),
+            Page::Product | Page::Checks => Task::none(),
         }
+    }
+
+    /// Protected files never join an approval. Their number is shown instead
+    /// of refusing the whole selection.
+    fn mark_decision(&mut self, decision: Decision) -> Task<Message> {
+        let plan = &self.project.plan;
+        let marked = &self.project.index.marked;
+        let rows: Vec<_> = marked
+            .iter()
+            .copied()
+            .filter(|&i| {
+                decision != Decision::Include
+                    || bloatmark_packaging::can_include(&plan.entries[i], &plan.kind)
+            })
+            .collect();
+        if marked.is_empty() {
+            return Task::none();
+        }
+        let skipped = marked.len() - rows.len();
+        self.dialog = Some(Dialog::Batch(rows, decision, skipped));
+        self.windows.jump(List::Batch, 0)
+    }
+
+    fn import_field(&mut self, field: Field, value: String) {
+        let form = &mut self.portable;
+        *match field {
+            Field::Name => &mut form.name,
+            Field::Publisher => &mut form.publisher,
+            Field::AppId => &mut form.app_id,
+            Field::Version => &mut form.version,
+            Field::Website | Field::Support => return,
+        } = value;
     }
 
     fn handle(&mut self, message: Message, ui: Ui) -> Task<Message> {
@@ -274,13 +310,7 @@ impl State {
                 }
             }
             M::ClearMarked => self.project.index.marked.clear(),
-            M::ExcludeMarked => {
-                let rows: Vec<_> = self.project.index.marked.iter().copied().collect();
-                if !rows.is_empty() {
-                    self.dialog = Some(Dialog::Batch(rows));
-                    return self.windows.jump(List::Batch, 0);
-                }
-            }
+            M::DecideMarked(decision) => return self.mark_decision(decision),
             M::Undo => match self
                 .project
                 .undo(&self.actor, ui.t("studio_undo_in_studio"))
@@ -313,8 +343,12 @@ impl State {
                 self.portable.discard_previous = false;
                 self.dialog = Some(Dialog::Portable);
             }
-            M::Product(v) => self.portable.app_id = v,
-            M::Version(v) => self.portable.version = v,
+            M::Import(field, v) => self.import_field(field, v),
+            M::Edit(field, v) => self.edit(field, v),
+            M::ClearIcon => self.set_icon(None),
+            M::AddShortcut => self.add_shortcut(),
+            M::RemoveShortcut(i) => self.remove_shortcut(i),
+            M::Shortcut(i, part, v) => self.edit_shortcut(i, part, v),
             M::Authorized => self.portable.authorized = !self.portable.authorized,
             M::Replace => self.portable.discard_previous = !self.portable.discard_previous,
             M::Reinspect => {

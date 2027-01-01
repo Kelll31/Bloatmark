@@ -83,7 +83,7 @@ impl LabError {
     }
 }
 
-type Result<T> = std::result::Result<T, LabError>;
+pub type Result<T> = std::result::Result<T, LabError>;
 
 fn invalid(reason: impl Into<String>) -> LabError {
     LabError::Invalid(reason.into())
@@ -172,6 +172,23 @@ pub fn require_verification_guest() -> Result<()> {
     Err(unavailable(
         "a dedicated MSI verification guest is required",
     ))
+}
+
+/// For checks of any package. Returns the Windows build of the guest.
+pub fn require_package_guest() -> Result<String> {
+    #[cfg(windows)]
+    return win::package_guest();
+    #[cfg(not(windows))]
+    Err(unavailable("a dedicated Windows Hyper-V guest is required"))
+}
+
+/// The same guest after a restart. A package can have added a network adapter
+/// of its own, so only the identity of the guest is checked.
+pub fn recognize_package_guest() -> Result<String> {
+    #[cfg(windows)]
+    return win::known_package_guest();
+    #[cfg(not(windows))]
+    Err(unavailable("a dedicated Windows Hyper-V guest is required"))
 }
 
 #[cfg(windows)]

@@ -42,6 +42,7 @@ fn nav<'a>(app: &App, u: Ui) -> View<'a> {
         (Route::Compare, "swap"),
         (Route::Lab, "pc"),
         (Route::Studio, "box"),
+        (Route::Msi, "search"),
     ] {
         let on = active == target;
         let color = if on { u.p.text } else { u.p.muted };
@@ -157,6 +158,7 @@ pub(super) fn view(app: &App) -> View<'_> {
             app.browser.view(u, app.route).map(Message::Browser)
         }
         Route::Studio => app.editor.view(u, app.route).map(Message::Editor),
+        Route::Msi => app.msi.view(u).map(Message::Msi),
         Route::Lab => lab::view(&app.lab, u),
         Route::History => lab::history(&app.lab, u),
         Route::Diagnostics => lab::diagnostics(&app.lab, u),
@@ -202,7 +204,9 @@ pub(super) fn view(app: &App) -> View<'_> {
         .style(move |_| u.style(Tone::Base))
         .width(Fill)
         .height(Fill);
-    if let Some(dialog) = app.dialog {
+    // The layers keep their number, or widgets of the page would forget where
+    // they were scrolled to and what is typed in them.
+    let above: View<'_> = if let Some(dialog) = app.dialog {
         let shade = mouse_area(container(Space::new()).width(Fill).height(Fill).style(|_| {
             iced::widget::container::Style {
                 background: Some(Color::from_rgba(0., 0., 0., 0.46).into()),
@@ -211,9 +215,8 @@ pub(super) fn view(app: &App) -> View<'_> {
         }))
         .on_press(Message::Modal(None));
         let panel = modal(u, dialog, app.dialog_focus);
-        return stack![base, opaque(shade), panel].into();
-    }
-    if let Some(key) = app.notice {
+        stack![opaque(shade), panel].into()
+    } else if let Some(key) = app.notice {
         let toast = container(
             row![
                 u.text(u.t(key)).size(14),
@@ -225,16 +228,15 @@ pub(super) fn view(app: &App) -> View<'_> {
         )
         .style(move |_| u.style(Tone::Panel))
         .padding([4, 14]);
-        return stack![
-            base,
-            container(opaque(toast))
-                .padding(18)
-                .align_bottom(Fill)
-                .center_x(Fill)
-        ]
-        .into();
-    }
-    base.into()
+        container(opaque(toast))
+            .padding(18)
+            .align_bottom(Fill)
+            .center_x(Fill)
+            .into()
+    } else {
+        Space::new().into()
+    };
+    stack![base, above].into()
 }
 
 fn modal(u: Ui, dialog: Dialog, focus: usize) -> View<'static> {
@@ -342,6 +344,7 @@ fn modal(u: Ui, dialog: Dialog, focus: usize) -> View<'static> {
     }
     let is_menu = matches!(dialog, Dialog::Menu | Dialog::Languages);
     let panel = container(items.width(Fill))
+        .id(ui::DIALOG)
         .padding(if is_menu { 12 } else { 18 })
         .width(if is_menu { 310 } else { 460 })
         .style(move |_| u.style(Tone::Panel));

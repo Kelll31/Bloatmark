@@ -30,7 +30,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: gh api "repos/$GITHUB_REPOSITORY/releases/latest" > "$RUNNER_TEMP/release.json"
 
-      - name: Sync the local SVG and the three download headers together
+      # The script stays inline because the source archive accepts no .py files.
+      - name: Sync the local SVG and the release links in three READMEs together
         shell: python
         run: |
           import json, os, re
@@ -43,15 +44,70 @@ jobs:
               raise SystemExit("Expected a version tag such as v0.1.0-alpha.1")
 
           assets = {a["name"] for a in release["assets"] if a["state"] == "uploaded" and a["size"] > 0}
-          archive = f"Bloatmark-{tag.removeprefix('v')}-windows-x64.zip"
-          if not {archive, "SHA256SUMS"} <= assets:
-              raise SystemExit(f"Missing {archive} or SHA256SUMS. Re-run after uploading both.")
+          plain = tag.removeprefix("v")
+          archive = f"Bloatmark-{plain}-windows-x64.zip"
+          installer = f"Bloatmark-{plain}-windows-x64.msi"
+          missing = [n for n in (archive, installer, f"{installer}.sha256", "SHA256SUMS") if n not in assets]
+          if missing:
+              raise SystemExit(f"{tag} has no uploaded {', '.join(missing)}. "
+                               "README files are unchanged. Upload every asset and re-run.")
 
           def replace(text, pattern, value, count=1):
               updated, matches = re.subn(pattern, value, text)
               if matches != count:
                   raise SystemExit(f"Expected {count} matches for {pattern}, found {matches}")
               return updated
+
+          def label(plain):
+              stage = re.fullmatch(r"[0-9.]+-(alpha|beta|rc)\.([0-9]+)", plain)
+              if not stage:
+                  return plain
+              return f"{dict(alpha='Alpha', beta='Beta', rc='RC')[stage[1]]} {stage[2]}"
+
+          def sync_installer(text):
+              link = re.escape(base) + rf"/download/{version}/Bloatmark-({version})-windows-x64\.msi"
+              shown = rf"(?:(?:Alpha|Beta|RC) [0-9]+|{version})"
+              found = re.search(link + '"', text)
+              former = found[1] if found else ""
+              text = replace(text, link + rf'("><b>[^<]* · ){shown} \(MSI\)</b></a>',
+                             rf"{downloads}/{installer}\g<2>{label(plain)} (MSI)</b></a>")
+              text = replace(text, link + r"\.sha256\)", f"{downloads}/{installer}.sha256)")
+              # Only the heading directly above the checksum link names the
+              # linked download. Any other heading may describe an old release.
+              heading = rf"(?m)^(#+ .*){re.escape(label(former))}(?=\n\n.*/{re.escape(installer)}\.sha256\))"
+              return re.sub(heading, rf"\g<1>{label(plain)}", text), former
+
+          def sync_guide(text):
+              pattern = r'<a href="(docs/[A-Z0-9.-]+-MSI\.md)">'
+              wanted = f"docs/{label(plain).upper().replace(' ', '')}-MSI.md"
+              # ALPHA1 can also belong to another version, so look inside.
+              if Path(wanted).is_file() and plain in Path(wanted).read_text(encoding="utf-8"):
+                  return replace(text, pattern, f'<a href="{wanted}">'), []
+              replace(text, pattern, "")
+              found = re.search(pattern, text)
+              line = text.count("\n", 0, found.start()) + 1
+              return text, [(line, f"{found[1]} is still linked. {wanted} is missing or does not name {plain}.")]
+
+          # Prose can state facts about one release, for example which demo it
+          # ships. Report these lines instead of renaming the release in them.
+          def stale_lines(before, after, former):
+              named = (r"\b(?:Alpha|Beta|RC) [0-9]+\b"
+                       r"|(?<![0-9.])[0-9]+\.[0-9]+\.[0-9]+(?:-(?:alpha|beta|rc)\.[0-9]+)?")
+              current = {plain, label(plain)}
+              old = {former, label(former)} if former != plain else set()
+              notes = []
+              for number, (was, line) in enumerate(zip(before.split("\n"), after.split("\n")), 1):
+                  # 0.2.0-alpha.1 is also "Alpha 1": untouched text still means the old one.
+                  valid = current if was != line else current - old
+                  if any(n not in valid and (n in old or not re.fullmatch(r"[0-9.]+", n))
+                         for n in re.findall(named, line)):
+                      notes.append((number, line[:200]))
+              return notes
+
+          def annotation(name, notes):
+              body = "\n".join([f"Review by hand for {tag}:"] + [f"{n}: {text}" for n, text in notes])
+              body = body.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+              return f"::warning file={name},line={notes[0][0]},title=README still names another release::{body}"
 
           badge = Path("docs/readme/release.svg")
           svg = replace(badge.read_text(encoding="utf-8"), version, tag, 2)
@@ -65,17 +121,26 @@ jobs:
           base = f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/releases"
           downloads = f"{base}/download/{tag}"
           changes = {badge: svg}
+          warnings = []
           for name in ("README.md", "README.ru.md", "README.es.md"):
               page = Path(name)
-              text = replace(page.read_text(encoding="utf-8"), re.escape(base) + rf"/download/{version}/Bloatmark-{version}-windows-x64\.zip",
+              before = page.read_text(encoding="utf-8")
+              text = replace(before, re.escape(base) + rf"/download/{version}/Bloatmark-{version}-windows-x64\.zip",
                              f"{downloads}/{archive}")
               text = replace(text, re.escape(base) + rf"/download/{version}/SHA256SUMS", f"{downloads}/SHA256SUMS")
               text = replace(text, re.escape(base) + rf"/tag/{version}", f"{base}/tag/{tag}")
-              changes[page] = replace(text, rf'(src="docs/readme/release\.svg" alt="[^"]*? ){version}"',
-                                      rf'\g<1>{tag}"')
+              text = replace(text, rf'(src="docs/readme/release\.svg" alt="[^"]*? ){version}"',
+                             rf'\g<1>{tag}"')
+              text, former = sync_installer(text)
+              text, notes = sync_guide(text)
+              changes[page] = text
+              notes += stale_lines(before, text, former)
+              if notes:
+                  warnings.append(annotation(name, sorted(notes)))
           for path, text in changes.items():
               path.write_text(text, encoding="utf-8", newline="\n")
           print(f"README release: {tag}")
+          print(*warnings, sep="\n")
 
       - name: Commit only when the release changed
         env:

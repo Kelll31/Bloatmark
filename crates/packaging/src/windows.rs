@@ -1,9 +1,15 @@
 //! Windows Installer database access only. No installation sessions are opened.
-use crate::{Error, Inspection, Result, portable};
+use crate::native::Summary;
+use crate::{Error, Inspection, Result, portable, project::Project};
+use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::os::windows::ffi::OsStrExt;
 use std::path::Path;
+use windows_sys::Win32::Foundation::ERROR_NO_MORE_ITEMS;
 use windows_sys::Win32::System::ApplicationInstallationAndServicing::*;
+
+const PID_SUBJECT: u32 = 3;
+const PID_AUTHOR: u32 = 4;
 
 fn utf16(s: impl AsRef<OsStr>) -> Result<Vec<u16>> {
     let mut buffer: Vec<_> = s.as_ref().encode_wide().collect();
@@ -14,7 +20,7 @@ fn utf16(s: impl AsRef<OsStr>) -> Result<Vec<u16>> {
     Ok(buffer)
 }
 
-fn check(code: u32, what: &str) -> Result<()> {
+pub(crate) fn check(code: u32, what: &str) -> Result<()> {
     if code == 0 {
         Ok(())
     } else {
@@ -26,7 +32,7 @@ fn check(code: u32, what: &str) -> Result<()> {
 
 // Handles are created, used and dropped synchronously on the calling thread.
 // Database access and query failures become typed errors with raw MSI status.
-struct Handle(MSIHANDLE);
+pub(crate) struct Handle(pub(crate) MSIHANDLE);
 impl Drop for Handle {
     fn drop(&mut self) {
         // SAFETY: this wrapper uniquely owns the nonzero handle and is never cloned.
@@ -37,7 +43,7 @@ impl Drop for Handle {
 }
 
 impl Handle {
-    fn open(path: &Path, change: bool) -> Result<Self> {
+    pub(crate) fn open(path: &Path, change: bool) -> Result<Self> {
         let path = utf16(std::path::absolute(path)?)?;
         let mut handle = 0;
         let mode = if change {
@@ -72,7 +78,7 @@ impl Handle {
         )
     }
 
-    fn view(&self, query: &str, param: Option<&Handle>) -> Result<Self> {
+    pub(crate) fn view(&self, query: &str, param: Option<&Handle>) -> Result<Self> {
         let query = utf16(query)?;
         let mut view = 0;
         // SAFETY: query is constant application SQL (values are bound below).
@@ -101,17 +107,75 @@ impl Handle {
         let mut row = 0;
         // SAFETY: the live view is positioned once and owns no fetched row.
         check(unsafe { MsiViewFetch(view.0, &mut row) }, "fetch property")?;
-        let row = Self(row);
+        Self(row).text(1)
+    }
+
+    fn text(&self, field: u32) -> Result<String> {
         let mut data = [0u16; 1024];
         let mut len = data.len() as u32;
-        // SAFETY: len is the UTF-16 capacity including NUL. ERROR_MORE_DATA
-        // is rejected before slicing. Only short identity fields are read.
+        // SAFETY: self is a live record. len is the UTF-16 capacity including
+        // NUL. ERROR_MORE_DATA is rejected before slicing, and only short
+        // names and identity fields are read.
         check(
-            unsafe { MsiRecordGetStringW(row.0, 1, data.as_mut_ptr(), &mut len) },
-            "read property",
+            unsafe { MsiRecordGetStringW(self.0, field, data.as_mut_ptr(), &mut len) },
+            "read text",
         )?;
+        // For multi-byte code pages the reported length counts bytes, and the
+        // unused tail is zero. No stored text contains a zero character.
         String::from_utf16(&data[..len as usize])
-            .map_err(|_| Error::Verification("invalid UTF-16 property".into()))
+            .map(|text| text.trim_end_matches('\0').to_owned())
+            .map_err(|_| Error::Verification("invalid UTF-16 text".into()))
+    }
+
+    /// Text property of the summary shown by Explorer.
+    fn summary(&self, property: u32) -> Result<String> {
+        let mut summary = 0;
+        // SAFETY: self is a live read-only database. The path is not used and
+        // zero updates request read access. The output slot is initialized.
+        check(
+            unsafe { MsiGetSummaryInformationW(self.0, std::ptr::null(), 0, &mut summary) },
+            "open summary",
+        )?;
+        let summary = Self(summary);
+        let mut data = [0u16; 1024];
+        let mut len = data.len() as u32;
+        let (mut kind, mut number) = (0, 0);
+        let mut time = Default::default();
+        // SAFETY: every output slot is initialized and outlives the call. len
+        // is the UTF-16 capacity including NUL, and overflow is an error.
+        check(
+            unsafe {
+                MsiSummaryInfoGetPropertyW(
+                    summary.0,
+                    property,
+                    &mut kind,
+                    &mut number,
+                    &mut time,
+                    data.as_mut_ptr(),
+                    &mut len,
+                )
+            },
+            "read summary",
+        )?;
+        Ok(String::from_utf16_lossy(&data[..len as usize]))
+    }
+
+    /// First column of every row, mapped to the second one.
+    fn pairs(&self, query: &str) -> Result<BTreeMap<String, String>> {
+        let view = self.view(query, None)?;
+        let mut found = BTreeMap::new();
+        loop {
+            let mut row = 0;
+            // SAFETY: the live view writes one newly owned record per call and
+            // reports the end of its rows with a separate status.
+            let code = unsafe { MsiViewFetch(view.0, &mut row) };
+            if code == ERROR_NO_MORE_ITEMS {
+                return Ok(found);
+            }
+            check(code, "fetch row")?;
+            let row = Self(row);
+            found.insert(row.text(1)?, row.text(2)?);
+        }
     }
 
     fn assign(&self, property: &str, value: &str) -> Result<()> {
@@ -131,29 +195,101 @@ impl Handle {
     }
 }
 
-pub(crate) fn cross_check(path: &Path, info: &Inspection, icon: Option<&[u8]>) -> Result<()> {
+/// Compare long names as Windows decodes them. A wrong code page would show
+/// here as replaced letters before anything is installed.
+fn check_names<'a>(
+    db: &Handle,
+    query: &str,
+    expected: impl Iterator<Item = (&'a str, &'a str)>,
+) -> Result<()> {
+    let actual = db.pairs(query)?;
+    for (id, name) in expected {
+        let found = actual.get(id).and_then(|text| text.split('|').next_back());
+        if found != Some(name) {
+            return Err(Error::Verification(format!(
+                "Windows Installer reads another name for {name}"
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// The native backend writes its own summary, WiX follows other rules.
+pub(crate) fn check_summary(path: &Path, project: &Project) -> Result<()> {
     let db = Handle::open(path, false)?;
-    for (name, expected) in [
-        ("ProductCode", &info.product_code),
+    let expected = Summary::of(project);
+    for (property, expected) in [
+        (PID_SUBJECT, &expected.subject),
+        (PID_AUTHOR, &expected.author),
+    ] {
+        if db.summary(property)? != *expected {
+            return Err(Error::Verification(
+                "Windows Installer disagrees on the package summary".into(),
+            ));
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn cross_check(path: &Path, info: &Inspection, project: &Project) -> Result<()> {
+    let db = Handle::open(path, false)?;
+    let mut identity = vec![
+        ("ProductCode", info.product_code.as_str()),
         ("ProductVersion", &info.version),
         ("UpgradeCode", &info.upgrade_code),
-    ] {
-        if db.property(name)? != *expected {
+        ("ProductName", project.display_name()),
+        ("Manufacturer", project.manufacturer()),
+    ];
+    identity.extend(project.web_links());
+    for (name, expected) in identity {
+        if db.property(name)? != expected {
             return Err(Error::Verification(format!(
                 "Windows Installer disagrees on {name}"
             )));
         }
     }
-    if let Some(expected) = icon {
-        if db.property("ARPPRODUCTICON")? != "Bloatmark.ico" {
+    check_names(
+        &db,
+        "SELECT `File`, `FileName` FROM `File`",
+        project.files.iter().map(|f| (&*f.id, &*f.name)),
+    )?;
+    check_names(
+        &db,
+        "SELECT `Directory`, `DefaultDir` FROM `Directory`",
+        project.directories.iter().map(|d| (&*d.id, &*d.name)),
+    )?;
+    let links = project.links();
+    if !links.is_empty() {
+        check_names(
+            &db,
+            "SELECT `Shortcut`, `Name` FROM `Shortcut`",
+            links.iter().map(|link| (&*link.id, link.name)),
+        )?;
+        // Arguments are plain text and may contain the separator of names.
+        let actual = db.pairs("SELECT `Shortcut`, `Arguments` FROM `Shortcut`")?;
+        for link in &links {
+            if actual.get(&link.id).map_or("", |text| text) != link.arguments {
+                return Err(Error::Verification(format!(
+                    "Windows Installer reads other arguments for {}",
+                    link.name
+                )));
+            }
+        }
+    }
+    check_icon(&db, project)
+}
+
+fn check_icon(db: &Handle, project: &Project) -> Result<()> {
+    if let Some(expected) = project.product_icon() {
+        let name = project.icon_name();
+        if db.property("ARPPRODUCTICON")? != name {
             return Err(Error::Verification(
                 "Windows Installer disagrees on the product icon".into(),
             ));
         }
-        let view = db.view(
-            "SELECT `Data` FROM `Icon` WHERE `Name` = 'Bloatmark.ico'",
-            None,
-        )?;
+        let param = Handle::record(1)?;
+        param.set(1, name)?;
+        let view = db.view("SELECT `Data` FROM `Icon` WHERE `Name` = ?", Some(&param))?;
         let mut row = 0;
         // SAFETY: the live read-only view writes one newly owned record handle.
         check(

@@ -37,7 +37,8 @@ pub(super) fn read(bytes: &[u8]) -> Result<Option<(String, String)>> {
     }
     let path: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
     let mut version = [0u16; 73];
-    let mut language = [0u16; 21];
+    // A library can list dozens of languages, far more than a File row holds.
+    let mut language = [0u16; 4096];
     let mut v_len = version.len() as u32;
     let mut l_len = language.len() as u32;
     // SAFETY: path is a NUL-terminated local path. Both writable buffers

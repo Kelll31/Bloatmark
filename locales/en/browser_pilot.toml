@@ -16,6 +16,6 @@ browser_pilot_disk = "Space allocated to the 106 installed files under Program F
 browser_pilot_comparison_title = "Reading the results"
 browser_pilot_summary = "Each metric shows the median across valid VMs. A difference requires three usable measurements on each side. Missing observations do not count as zero."
 browser_pilot_limits_title = "Scope"
-browser_pilot_limits = "One host, no control VM. This comparison excludes compression, activity after closing and files left after removal."
+browser_pilot_limits = "One host, no control VM. During the launch and idle measurements, Windows was encrypting the disk with BitLocker and setting up the new profile in all six VMs. The effect on the results is unknown. This comparison excludes compression, activity after closing and files left after removal."
 browser_pilot_chart = "Each bar represents a separate VM. No time series is bundled."
 browser_commit_short = "Private commit"

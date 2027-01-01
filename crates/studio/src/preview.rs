@@ -38,6 +38,7 @@ pub fn route(name: &str) -> Result<Route, String> {
         "compare" => Route::Compare,
         "lab" => Route::Lab,
         "studio" => Route::Studio,
+        "msi" => Route::Msi,
         "components" => Route::Components,
         "settings" => Route::Settings,
         "about" => Route::About,
@@ -112,7 +113,7 @@ pub(crate) fn software_renderer() -> Renderer {
         software
     }
 }
-pub fn render(frame: &Frame<'_>) -> Result<image::RgbaImage, String> {
+pub(crate) fn viewport(frame: &Frame<'_>) -> Result<Viewport, String> {
     let (w, h) = (frame.width, frame.height);
     if w < 960
         || h < 540
@@ -127,37 +128,57 @@ pub fn render(frame: &Frame<'_>) -> Result<image::RgbaImage, String> {
                 .into(),
         );
     }
-    let viewport = Viewport::with_physical_size(Size::new(w, h), frame.effective_scale());
-    let bounds = viewport.logical_size();
-    let app = app(frame, bounds);
-    let p = app.ui().p;
+    Ok(Viewport::with_physical_size(
+        Size::new(w, h),
+        frame.effective_scale(),
+    ))
+}
+pub fn render(frame: &Frame<'_>) -> Result<image::RgbaImage, String> {
+    let viewport = viewport(frame)?;
+    let app = app(frame, viewport.logical_size());
     let mut renderer = software_renderer();
-    let mut tree = UserInterface::build(app.view(), bounds, Cache::new(), &mut renderer);
+    let cursor = mouse::Cursor::Unavailable;
+    draw(&app, &viewport, &mut renderer, Cache::new(), cursor).map(|(image, _)| image)
+}
+/// Draws the page and hands back the state of its widgets.
+pub(crate) fn draw(
+    app: &App,
+    viewport: &Viewport,
+    renderer: &mut Renderer,
+    cache: Cache,
+    cursor: mouse::Cursor,
+) -> Result<(image::RgbaImage, Cache), String> {
+    let p = app.ui().p;
+    let mut tree = UserInterface::build(app.view(), viewport.logical_size(), cache, renderer);
     // The first redraw computes the enabled state of every interactive control.
     let _ = tree.update(
         &[iced::Event::Window(iced::window::Event::RedrawRequested(
             iced::time::Instant::now(),
         ))],
-        mouse::Cursor::Unavailable,
-        &mut renderer,
+        cursor,
+        renderer,
         &mut iced_tiny_skia::core::clipboard::Null,
         &mut Vec::new(),
     );
     tree.draw(
-        &mut renderer,
+        renderer,
         &app.theme(),
         &renderer::Style { text_color: p.text },
-        mouse::Cursor::Unavailable,
+        cursor,
     );
+    let cache = tree.into_cache();
     #[cfg(feature = "gpu")]
-    let Renderer::Secondary(mut skia) = renderer else {
-        unreachable!()
+    let Renderer::Secondary(skia) = renderer else {
+        return Err("a software renderer is required".into());
     };
     #[cfg(not(feature = "gpu"))]
-    let mut skia = renderer;
+    let skia = renderer;
     // Iced's compositor owns the conversion from its native BGRA framebuffer to RGBA.
-    let rgba = iced_tiny_skia::window::compositor::screenshot(&mut skia, &viewport, p.bg);
-    image::RgbaImage::from_raw(w, h, rgba).ok_or_else(|| "unexpected RGBA buffer".into())
+    let rgba = iced_tiny_skia::window::compositor::screenshot(skia, viewport, p.bg);
+    let size = viewport.physical_size();
+    let image = image::RgbaImage::from_raw(size.width, size.height, rgba)
+        .ok_or("unexpected RGBA buffer")?;
+    Ok((image, cache))
 }
 
 #[cfg(test)]
@@ -202,6 +223,41 @@ mod tests {
             &mut output,
         );
         output
+    }
+    /// Finds a control the way a person does: by looking for a spot on the
+    /// drawn page that reacts to the pointer. Returns after one fresh click.
+    fn press(app: &mut App, name: &str, wanted: impl Fn(&Message) -> bool) {
+        const STEP: (u16, u16) = (18, 9);
+        let hit = {
+            let mut renderer = software_renderer();
+            let mut tree = UserInterface::build(app.view(), app.size, Cache::new(), &mut renderer);
+            let columns = (app.size.width / f32::from(STEP.0)) as u16;
+            let rows = (app.size.height / f32::from(STEP.1)) as u16;
+            (0..rows)
+                .flat_map(|y| (0..columns).map(move |x| (x, y)))
+                .map(|(x, y)| Point::new(f32::from(x * STEP.0), f32::from(y * STEP.1)))
+                .find(|&position| {
+                    let mut output = vec![];
+                    let _ = tree.update(
+                        &[
+                            Event::Mouse(mouse::Event::CursorMoved { position }),
+                            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
+                            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+                        ],
+                        mouse::Cursor::Available(position),
+                        &mut renderer,
+                        &mut iced_tiny_skia::core::clipboard::Null,
+                        &mut output,
+                    );
+                    output.iter().any(&wanted)
+                })
+        };
+        let point = hit.unwrap_or_else(|| panic!("nothing on the page offers {name}"));
+        let message = click(app, point.x, point.y)
+            .into_iter()
+            .find(|m| wanted(m))
+            .unwrap_or_else(|| panic!("{name} did not react to a single click"));
+        let _ = app.update(message);
     }
     fn named(app: &mut App, key: Named) {
         let _ = app.update(Message::Key(Key::Named(key), Modifiers::default()));
@@ -305,6 +361,27 @@ mod tests {
     }
 
     #[test]
+    fn global_shortcuts_follow_key_positions_on_a_russian_layout() {
+        let press = |shell: &mut App, c: &str, mods| {
+            let _ = shell.update(Message::Key(Key::Character(c.into()), mods));
+        };
+        for (menu, languages, theme) in [("ь", "д", "е"), ("Ь", "Д", "Е"), ("M", "L", "T")] {
+            let mut shell = app(&test_frame(), Size::new(1440., 900.));
+            press(&mut shell, menu, Modifiers::ALT);
+            assert_eq!(shell.dialog, Some(Dialog::Menu), "{menu}");
+            named(&mut shell, Named::Escape);
+            press(&mut shell, languages, Modifiers::ALT);
+            assert_eq!(shell.dialog, Some(Dialog::Languages), "{languages}");
+            named(&mut shell, Named::Escape);
+            let dark = shell.dark();
+            press(&mut shell, theme, Modifiers::ALT);
+            assert_ne!(shell.dark(), dark, "{theme}");
+            press(&mut shell, "б", Modifiers::COMMAND);
+            assert_eq!(shell.route, Route::Settings);
+        }
+    }
+
+    #[test]
     fn high_dpi_resize_never_accumulates_and_portrait_never_restacks() {
         let mut shell = app(&test_frame(), Size::new(1440., 900.));
         shell.resize(Size::new(683., 384.));
@@ -355,6 +432,87 @@ mod tests {
             size,
         );
         assert!(cedar.demo() && !cedar.browser.is_pilot());
+    }
+
+    /// The whole public route, by pointer only: open the measured pair, turn
+    /// it around, narrow it, read a report, then change language and theme.
+    #[test]
+    fn seven_zip_journey_works_by_pointer_in_every_language_and_theme() {
+        use crate::browser::Message as B;
+        use bloatmark_core::Metric;
+        if bloatmark_core::pilot::seven_zip().is_none() {
+            return;
+        }
+        for (&lang, dark) in Lang::all().iter().zip([true, false, true]) {
+            let empty = Frame {
+                lang,
+                dark,
+                variant: "empty",
+                ..test_frame()
+            };
+            let mut shell = app(&empty, Size::new(1440., 900.));
+            assert!(!shell.demo() && !shell.browser.is_pilot());
+            press(&mut shell, "the measured pair", |m| {
+                matches!(m, Message::Browser(B::Workspace(_)) | Message::ComparePilot)
+            });
+            assert_eq!(shell.route, Route::Compare);
+            assert!(shell.browser.is_pilot() && !shell.demo());
+
+            let before = shell.browser.pair_versions();
+            press(&mut shell, "swap", |m| {
+                matches!(m, Message::Browser(B::Swap))
+            });
+            let after = shell.browser.pair_versions();
+            assert_eq!(
+                before.iter().rev().collect::<Vec<_>>(),
+                after.iter().collect::<Vec<_>>()
+            );
+            press(&mut shell, "swap back", |m| {
+                matches!(m, Message::Browser(B::Swap))
+            });
+            assert_eq!(shell.browser.pair_versions(), before);
+
+            press(&mut shell, "launch details", |m| {
+                matches!(m, Message::Browser(B::Detail(Metric::Launch)))
+            });
+            assert!(shell.page_modal());
+            press(&mut shell, "close details", |m| {
+                matches!(m, Message::Browser(B::Close))
+            });
+            assert!(!shell.page_modal());
+
+            press(&mut shell, "a version report", |m| {
+                matches!(m, Message::Browser(B::Report(_)))
+            });
+            assert_eq!(shell.route, Route::Report);
+            assert!(shell.browser.is_pilot());
+            press(&mut shell, "another metric", |m| {
+                matches!(m, Message::Browser(B::SetMetric(_)))
+            });
+            press(&mut shell, "the comparison", |m| {
+                matches!(
+                    m,
+                    Message::Browser(B::CompareCurrent) | Message::Go(Route::Compare)
+                )
+            });
+            assert_eq!(shell.route, Route::Compare);
+
+            press(&mut shell, "languages", |m| {
+                matches!(m, Message::Modal(Some(Dialog::Languages)))
+            });
+            let next = *Lang::all().iter().find(|&&l| l != lang).expect("languages");
+            press(
+                &mut shell,
+                "another language",
+                |m| matches!(m, Message::Language(l) if *l == next),
+            );
+            assert_eq!(shell.lang, next);
+            assert!(shell.browser.is_pilot(), "language keeps the measured pair");
+            assert_eq!(shell.browser.pair_versions(), before);
+            press(&mut shell, "theme", |m| matches!(m, Message::CycleTheme));
+            assert_ne!(shell.dark(), dark);
+            assert_eq!(shell.browser.pair_versions(), before);
+        }
     }
 
     #[test]

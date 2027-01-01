@@ -4,7 +4,7 @@ The [MIT license](../LICENSE) covers Bloatmark's code, documentation, original a
 
 ## The pufferfish
 
-[Kelll31](https://github.com/Kelll31) drew the original [SVG pufferfish](../assets/brand/fugu.svg). The developer supplied the Puff designs and authorized distribution of the Bloatmark artwork under MIT. This includes the light and dark wordmarks, app icon, 24 interface icons, memory indicator, motion frames and contributor badges. The badges and cards are rendered in Rust. Screenshots in this repository use synthetic examples.
+[Kelll31](https://github.com/Kelll31) drew the original [SVG pufferfish](../assets/brand/fugu.svg). The developer supplied the Puff designs and authorized distribution of the Bloatmark artwork under MIT. This includes the light and dark wordmarks, app icon, 24 interface icons, memory indicator, motion frames and contributor badges. The badges and cards are rendered in Rust. Screenshots in this repository use synthetic examples or the bundled [7-Zip measurements](7ZIP.md).
 
 You can adapt the artwork under MIT. The copyright license does not grant trademark rights or imply endorsement. Identify a modified build as your own and do not present a fork as an official Bloatmark release.
 

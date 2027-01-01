@@ -49,7 +49,7 @@ pub(super) struct Request {
     #[arg(long)]
     json: bool,
 }
-const MAIN: [&str; 5] = ["index", "report", "compare", "lab", "studio"];
+const MAIN: [&str; 6] = ["index", "report", "compare", "lab", "studio", "msi"];
 const EXTRA: [&str; 7] = [
     "components",
     "settings",
@@ -59,7 +59,7 @@ const EXTRA: [&str; 7] = [
     "contribute",
     "about",
 ];
-const VARIANTS: [&str; 33] = [
+const VARIANTS: [&str; 36] = [
     "index.pilot",
     "report.pilot",
     "compare.pilot",
@@ -93,6 +93,9 @@ const VARIANTS: [&str; 33] = [
     "studio.build",
     "studio.checks",
     "studio.portable",
+    "studio.product",
+    "studio.rejected",
+    "studio.skipped",
 ];
 fn check_image(image: &RgbaImage, frame: &Frame<'_>) -> Result {
     let (w, h) = image.dimensions();
@@ -124,6 +127,9 @@ fn check_image(image: &RgbaImage, frame: &Frame<'_>) -> Result {
             "export"
                 | "inspector"
                 | "portable"
+                | "product"
+                | "rejected"
+                | "skipped"
                 | "build"
                 | "checks"
                 | "capture"
@@ -324,7 +330,7 @@ pub(super) fn generate(args: Request) -> Result {
 mod tests {
     #[test]
     fn only_known_scenarios_can_form_output_names() {
-        assert_eq!(super::cases("all").unwrap().len(), 5);
+        assert_eq!(super::cases("all").unwrap().len(), 6);
         assert!(super::cases("index/../dir").is_err());
     }
 }

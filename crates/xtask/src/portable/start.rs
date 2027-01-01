@@ -1,10 +1,8 @@
 //! The portable entry page shares desktop typography, theme and controls
-//! with the reports. This source-only module has no CLI runtime dependency.
-#[path = "../../../cli/src/report/style.rs"]
-mod style;
-
+//! with the reports.
 use bloatmark_core::{Metric, Unit, compare, pilot};
 use bloatmark_i18n::Lang;
+use bloatmark_report::style;
 use std::fmt::Write as _;
 
 fn suffix(lang: Lang) -> String {

@@ -3,11 +3,15 @@
 use super::*;
 use serde_json::json;
 
-const KINDS: [Kind; 4] = [
+const KINDS: [Kind; 8] = [
     Kind::Cedar,
     Kind::Bloatmark,
     Kind::AlphaInstall,
     Kind::AlphaUpgrade,
+    Kind::ReleaseUpgrade,
+    Kind::ReleaseNext,
+    Kind::FolderCyrillic,
+    Kind::FolderMixed,
 ];
 
 fn job_bytes(kind: Kind) -> Vec<u8> {
@@ -18,12 +22,20 @@ fn job_bytes(kind: Kind) -> Vec<u8> {
     });
     let pins = match kind {
         Kind::Cedar => return value.to_string().into_bytes(),
-        Kind::Bloatmark => ("c".repeat(64), "d".repeat(64)),
+        Kind::Bloatmark | Kind::FolderCyrillic | Kind::FolderMixed => {
+            ("c".repeat(64), "d".repeat(64))
+        }
         Kind::AlphaInstall => (ALPHA_SHA256.into(), NEXT_SHA256.into()),
         Kind::AlphaUpgrade => (PREVIOUS_SHA256.into(), ALPHA_SHA256.into()),
+        Kind::ReleaseUpgrade => (PUBLISHED_SUMS_SHA256.into(), "c".repeat(64)),
+        Kind::ReleaseNext => ("c".repeat(64), "d".repeat(64)),
     };
-    value["baseline_exe_sha256"] = json!(pins.0);
-    value["candidate_exe_sha256"] = json!(pins.1);
+    let field = match kind {
+        Kind::ReleaseUpgrade | Kind::ReleaseNext => "sums",
+        _ => "exe",
+    };
+    value[format!("baseline_{field}_sha256")] = json!(pins.0);
+    value[format!("candidate_{field}_sha256")] = json!(pins.1);
     value.to_string().into_bytes()
 }
 
@@ -69,6 +81,13 @@ fn selectors_are_closed() {
         "alpha",
         "alpha-install relaunch",
         "alpha-upgrade\nalpha-install",
+        "release",
+        "release-install",
+        "Release-next",
+        "release-next residue",
+        "folder",
+        "folder-mixed\nfolder-cyrillic",
+        "release-upgrade\nrelease-next",
         "cedar\n\n",
         "\u{feff}cedar",
         "../app.exe",
@@ -94,6 +113,16 @@ fn exact_stage_arguments_and_roles() {
         assert_eq!(Kind::Bloatmark.args(stage), ["bloatmark", names[i]]);
         assert_eq!(Kind::AlphaInstall.args(stage), ["alpha-install", names[i]]);
         assert_eq!(Kind::AlphaUpgrade.args(stage), ["alpha-upgrade", names[i]]);
+        assert_eq!(
+            Kind::ReleaseUpgrade.args(stage),
+            ["release-upgrade", names[i]]
+        );
+        assert_eq!(Kind::ReleaseNext.args(stage), ["release-next", names[i]]);
+        assert_eq!(
+            Kind::FolderCyrillic.args(stage),
+            ["folder-cyrillic", names[i]]
+        );
+        assert_eq!(Kind::FolderMixed.args(stage), ["folder-mixed", names[i]]);
         assert_eq!(
             stage.role,
             if i % 2 == 0 {
@@ -184,6 +213,76 @@ fn alpha_jobs_require_the_exact_pinned_pair_in_order() {
         reversed["candidate_exe_sha256"] = value["baseline_exe_sha256"].clone();
         reversed["baseline_exe_sha256"] = value["candidate_exe_sha256"].clone();
         assert!(Job::parse(kind, &serde_json::to_vec(&reversed).unwrap()).is_err());
+    }
+}
+
+fn accepts(kind: Kind, value: &serde_json::Value) -> bool {
+    Job::parse(kind, value.to_string().as_bytes()).is_ok()
+}
+
+#[test]
+fn release_jobs_carry_two_file_lists_and_keep_their_direction() {
+    let load = |kind| serde_json::from_slice::<serde_json::Value>(&job_bytes(kind)).unwrap();
+    let upgrade = load(Kind::ReleaseUpgrade);
+    let next = load(Kind::ReleaseNext);
+    assert_eq!(upgrade.as_object().unwrap().len(), 5);
+    assert_eq!(next.as_object().unwrap().len(), 5);
+    assert!(!accepts(Kind::ReleaseUpgrade, &next) && !accepts(Kind::ReleaseNext, &upgrade));
+    let swap = |value: &serde_json::Value| {
+        let mut reversed = value.clone();
+        reversed["baseline_sums_sha256"] = value["candidate_sums_sha256"].clone();
+        reversed["candidate_sums_sha256"] = value["baseline_sums_sha256"].clone();
+        reversed
+    };
+    // Reversing the first job would install Alpha 1 over the current release.
+    for kind in [Kind::ReleaseUpgrade, Kind::ReleaseNext] {
+        assert!(!accepts(kind, &swap(&upgrade)));
+    }
+    for (kind, good) in [(Kind::ReleaseUpgrade, upgrade), (Kind::ReleaseNext, next)] {
+        for field in ["baseline_sums_sha256", "candidate_sums_sha256"] {
+            for bad in [
+                json!("C".repeat(64)),
+                json!("e".repeat(63)),
+                json!(""),
+                json!(null),
+            ] {
+                let mut changed = good.clone();
+                changed[field] = bad;
+                assert!(!accepts(kind, &changed), "{field}");
+            }
+            let mut missing = good.clone();
+            missing.as_object_mut().unwrap().remove(field);
+            assert!(!accepts(kind, &missing));
+        }
+        let mut same = good.clone();
+        same["candidate_sums_sha256"] = good["baseline_sums_sha256"].clone();
+        assert!(!accepts(kind, &same));
+        let mut published = good.clone();
+        published["candidate_sums_sha256"] = json!(PUBLISHED_SUMS_SHA256);
+        assert!(!accepts(kind, &published));
+    }
+}
+
+#[test]
+fn executable_and_file_list_pins_never_mix() {
+    for kind in KINDS {
+        let good: serde_json::Value = serde_json::from_slice(&job_bytes(kind)).unwrap();
+        for field in [
+            "baseline_exe_sha256",
+            "candidate_exe_sha256",
+            "baseline_sums_sha256",
+            "candidate_sums_sha256",
+        ] {
+            if good.get(field).is_some() {
+                continue;
+            }
+            // A null would vanish in an Option without the field count.
+            for extra in [json!("9".repeat(64)), json!(null)] {
+                let mut bad = good.clone();
+                bad[field] = extra;
+                assert!(!accepts(kind, &bad), "{} {field}", kind.name());
+            }
+        }
     }
 }
 

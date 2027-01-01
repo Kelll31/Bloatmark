@@ -6,16 +6,19 @@ mod dialogs;
 mod evidence;
 mod inspector;
 mod jobs;
-mod labels;
+pub(crate) mod labels;
 mod model;
 mod plan;
+mod product;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_folder;
 mod update;
 mod widgets;
 
 use crate::{Route, ui::Ui};
-use bloatmark_packaging::{Decision, Verification};
+use bloatmark_packaging::{Decision, Rejected, Stores, Verification};
 use evidence::Evidence;
 use iced::{
     Element, Subscription, Task,
@@ -27,6 +30,7 @@ use std::path::PathBuf;
 use widgets::Windows;
 
 pub use model::{Filter, Layer, Sort};
+pub use product::{Field, Part};
 pub use widgets::List;
 type El<'a> = Element<'a, Message>;
 
@@ -35,6 +39,7 @@ pub enum Page {
     Changes,
     History,
     Capture,
+    Product,
     Build,
     Checks,
 }
@@ -47,6 +52,7 @@ pub enum Pick {
     Evidence,
     Store,
     Folder,
+    Icon,
     Source,
     Msi,
     Report,
@@ -73,7 +79,7 @@ pub enum Message {
     Mark(String),
     MarkAll,
     ClearMarked,
-    ExcludeMarked,
+    DecideMarked(Decision),
     Undo,
     Actor(String),
     Note(String),
@@ -85,8 +91,12 @@ pub enum Message {
     CloseNotice,
     Menu,
     Portable,
-    Product(String),
-    Version(String),
+    Import(Field, String),
+    Edit(Field, String),
+    ClearIcon,
+    AddShortcut,
+    RemoveShortcut(usize),
+    Shortcut(usize, Part, String),
     Authorized,
     Replace,
     Reinspect,
@@ -105,7 +115,13 @@ enum Dialog {
     Open(PathBuf),
     Draft,
     Export,
-    Batch(Vec<usize>),
+    /// Rows that accept the decision, and the number of marked rows that
+    /// can never be packaged.
+    Batch(Vec<usize>, Decision, usize),
+    /// Files that stopped the import.
+    Rejected(Vec<Rejected>),
+    /// Entries left out by rule. They stay visible in the plan.
+    Skipped(Vec<usize>),
     Reuse(Box<ReusePreview>),
     Portable,
     Menu,
@@ -115,6 +131,8 @@ enum Dialog {
 struct Portable {
     root: Option<PathBuf>,
     store: Option<PathBuf>,
+    name: String,
+    publisher: String,
     app_id: String,
     version: String,
     authorized: bool,
@@ -125,6 +143,8 @@ pub struct State {
     project: Project,
     page: Page,
     record: Option<usize>,
+    stores: Stores,
+    /// Store of the open plan.
     store: PathBuf,
     actor: String,
     note: String,
@@ -140,13 +160,14 @@ pub struct State {
 }
 
 impl State {
-    pub fn new(store: PathBuf) -> Self {
+    pub fn new(stores: Stores) -> Self {
         let demo = model::desktop_demo();
         Self {
             project: Project::from_plan(demo, "demo/plan.json".into()),
             page: Page::Changes,
             record: None,
-            store,
+            store: stores.main().to_owned(),
+            stores,
             actor: "operator".into(),
             note: String::new(),
             windows: Windows::default(),
@@ -200,12 +221,12 @@ impl State {
             && let Some(id) = self.project.index.selection
         {
             let item = &self.project.plan.entries[id];
-            match c.to_ascii_lowercase().as_str() {
-                "i" if bloatmark_packaging::can_include(item, &self.project.plan.kind) => {
+            match crate::shortcut(c) {
+                Some('i') if bloatmark_packaging::can_include(item, &self.project.plan.kind) => {
                     return Some(Message::Decide(Decision::Include));
                 }
-                "e" => return Some(Message::Decide(Decision::Exclude)),
-                "r" => return Some(Message::Decide(Decision::Review)),
+                Some('e') => return Some(Message::Decide(Decision::Exclude)),
+                Some('r') => return Some(Message::Decide(Decision::Review)),
                 _ => {}
             }
         }
@@ -221,12 +242,15 @@ impl State {
             &self.project.index.query
         };
         match key {
-            Key::Character(c) if modifiers.command() => match c.to_ascii_lowercase().as_str() {
-                "a" if self.page == Page::Changes => Some(Message::MarkAll),
-                "f" => Some(Message::FocusSearch),
-                "s" => Some(Message::Export),
-                "o" => Some(Message::Pick(Pick::Plan)),
-                "z" if self.project.can_undo() => Some(Message::Undo),
+            Key::Character(c) if modifiers.command() => match crate::shortcut(c) {
+                Some('a') if self.page == Page::Changes => Some(Message::MarkAll),
+                Some('f') => Some(Message::FocusSearch),
+                Some('s') => Some(Message::Export),
+                Some('o') => Some(Message::Pick(Pick::Plan)),
+                // Undo restores file decisions, which this page does not show.
+                Some('z') if self.project.can_undo() && self.page != Page::Product => {
+                    Some(Message::Undo)
+                }
                 _ => None,
             },
             Key::Character(c) if c.as_str() == "/" && modifiers.is_empty() => {
@@ -300,9 +324,35 @@ impl State {
             "checks" => self.page = Page::Checks,
             "capture" => self.page = Page::Capture,
             "portable" => self.dialog = Some(Dialog::Portable),
+            "product" => {
+                self.project = Project::from_plan(model::product_demo(), "product.json".into());
+                self.page = Page::Product;
+            }
+            "rejected" => {
+                self.dialog = Some(Dialog::Rejected(vec![
+                    Rejected {
+                        path: "plugins/report\u{202e}.dll".into(),
+                        reason: bloatmark_packaging::Reason::Name,
+                    },
+                    Rejected {
+                        path: "data/library.bin".into(),
+                        reason: bloatmark_packaging::Reason::TooLarge,
+                    },
+                    Rejected {
+                        path: "shared".into(),
+                        reason: bloatmark_packaging::Reason::Link,
+                    },
+                ]));
+            }
+            "skipped" => {
+                self.project = Project::from_plan(model::product_demo(), "product.json".into());
+                self.dialog = Some(Dialog::Skipped(bloatmark_packaging::left_out(
+                    &self.project.plan,
+                )));
+            }
             "batch" => {
                 self.project.index.marked.extend([payload, pending]);
-                self.dialog = Some(Dialog::Batch(vec![payload, pending]));
+                self.dialog = Some(Dialog::Batch(vec![payload, pending], Decision::Exclude, 0));
             }
             "reuse" => {
                 let mut previous = self.project.plan.clone();

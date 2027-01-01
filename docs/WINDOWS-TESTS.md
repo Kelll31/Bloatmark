@@ -4,7 +4,7 @@ Use a Windows x64 development machine with MSVC, Windows SDK and rustup. The che
 
 ## No installation required
 
-Use a bundle built from this checkout. The original [Alpha 1 release](ALPHA1-MSI.md) predates the 7-Zip comparison and has a different file inventory.
+Use the portable ZIP of Alpha 2 or a bundle built from this checkout. The [Alpha 1 release](ALPHA1-MSI.md) predates the 7-Zip comparison and has a different file inventory.
 
 1. Extract the Windows ZIP into its own folder. Windows Explorer must finish extracting before launching an executable. Open `START.html`, `START.ru.html` or `START.es.html` for the offline guide.
 2. Run `bloatmark.exe` without arguments. The ordinary catalog starts empty. Choose **Compare 7-Zip**. Inspect the installer size for 26.06 and 26.07. Press **X** to change the baseline. The difference changes from +3 KiB to −3 KiB.
@@ -61,6 +61,44 @@ cargo xtask kit path/to/Bloatmark
 cargo run --locked -p bloatmark-puff --example fugu -- out/loop.svg
 ```
 
+## Developer mode
+
+`cargo xtask dev` plays a script on the real pages without opening a window. It finds controls by their visible text, sends pointer and keyboard events through the same widgets and background jobs, and saves pictures.
+
+```console
+cargo xtask dev script.json --out out/walk
+cargo xtask dev script.json --out out/walk-every --every
+```
+
+```json
+{
+  "screen": "studio", "locale": "en", "width": 1440, "height": 900,
+  "steps": [
+    {"click": "From folder"},
+    {"choose": "My application"},
+    {"click": "Choose application folder…"},
+    {"fill": {"field": "Publisher", "text": "Example"}},
+    {"shot": "form"}
+  ]
+}
+```
+
+| Step | Meaning |
+|---|---|
+| `open` | Open a screen named by `gui-preview --list` |
+| `click` | Visible text, `{"text": "Include", "nth": 1}` or `{"at": [x, y]}` |
+| `fill` | Replace the text of a field, named by its label or placeholder |
+| `key` | For example `escape`, `ctrl+a` or `alt+i` |
+| `scroll` | `{"over": "text", "lines": 3}`, positive lines move down |
+| `choose` | Answer the next system file dialog. `null` cancels it. Relative paths start at the script |
+| `drop` | Drop a file on the window. Relative paths start at the script |
+| `expect`, `absent` | Text that must or must not be visible |
+| `shot` | Save a picture |
+
+The output directory must be new. It receives the pictures, a private file store and `run.json` with the visible text at each picture. A missing, ambiguous or disabled control, a file dialog without an answer and an unused answer all stop the run with an error. While a dialog is open, only its own controls can be found.
+
+The mode belongs to `xtask` and is absent from the command line of the application. It does not read or save preferences. It does not test the Windows file dialogs, the operating system window, real input devices or the GPU renderer.
+
 ## Portable build and read-back
 
 The independent CLI shares the executable name with the desktop. Use a separate target directory. The source ZIP command needs a Git checkout. Building from an already extracted source ZIP does not need Git.
@@ -83,7 +121,7 @@ target/release/xtask.exe dist --bin-dir target/release --out out/dist
 On a push to the public main branch, the Linux provenance job downloads only those three files from the Windows job in the same run. It runs after the Windows, portable and dependency jobs. It does not check out repository code, execute the files, create tags or publish a release. To verify a downloaded build against the project's GitHub attestation, use the [GitHub CLI](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations).
 
 ```console
-gh attestation verify Bloatmark-0.1.0-alpha.1-windows-x64.zip --repo Kelll31/Bloatmark --signer-workflow Kelll31/Bloatmark/.github/workflows/checks.yml
+gh attestation verify Bloatmark-0.1.0-alpha.2-windows-x64.zip --repo Kelll31/Bloatmark --signer-workflow Kelll31/Bloatmark/.github/workflows/checks.yml
 ```
 
 Extract the portable ZIP with Explorer to a fresh directory, here called `out/check`. Verify before adding exports to this directory. Verification compares the exact file list and SHA-256 values, checks local HTML destinations and Markdown links, checks that the catalog directory is empty and compares both report directions to the pinned study. An untrusted party could replace both a file and its checksum. Verify the downloaded archive against a trusted checksum or its build attestation before extracting it. Build provenance is separate from Windows Authenticode signing.

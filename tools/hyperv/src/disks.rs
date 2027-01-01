@@ -57,7 +57,9 @@ Mount-VHD -Path {p} -NoDriveLetter {mode} -ErrorAction Stop
 }
 impl Drop for Mount {
     fn drop(&mut self) {
-        let _ = self.close();
+        if let Err(e) = self.close() {
+            eprintln!("{} may still be attached: {e}", self.path.display());
+        }
     }
 }
 
@@ -235,6 +237,20 @@ if((Get-Partition -DriveLetter '{s}').DiskNumber -ne $d.Number -or
         path: parent,
         digest,
     })
+}
+
+pub(crate) fn inspect_base(path: &Path) -> Result<()> {
+    inputs::regular(path)?;
+    cmd(&format!(
+        r#"
+$path={}
+$v=Get-VHD -Path $path
+if ($v.Path -ne $path -or $v.VhdType -ne 'Dynamic' -or $v.Attached -or $v.Size -ne 100GB -or
+    $v.ParentPath -or !(Test-VHD -Path $path)){{throw 'source needs to be a detached, valid standalone parent'}}
+"#,
+        q(path)?
+    ))?;
+    Ok(())
 }
 
 pub(crate) fn child(disk: &Path, base: &Base) -> Result<()> {

@@ -112,7 +112,26 @@ fn elevated() -> Result<bool> {
     Ok(elevation.TokenIsElevated != 0)
 }
 
+/// Measurements depend on the size of the desktop, other checks do not.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Desktop {
+    Pinned,
+    AnySize,
+}
+
+/// A guest starts without a network. Only a package under test can add an
+/// adapter of its own later.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Network {
+    Absent,
+    Any,
+}
+
 pub(crate) fn guest_guard(purpose: Option<Purpose>) -> Result<Guest> {
+    guard(purpose, Desktop::Pinned, Network::Absent)
+}
+
+fn guard(purpose: Option<Purpose>, desktop: Desktop, network: Network) -> Result<Guest> {
     let deny = || {
         unavailable(
             "requires an enrolled offline Windows 11 x64 Hyper-V guest with an interactive lab account",
@@ -159,9 +178,10 @@ pub(crate) fn guest_guard(purpose: Option<Purpose>) -> Result<Guest> {
         let valid = ProcessIdToSessionId(std::process::id(), &mut session) != 0
             && session != 0
             && WTSGetActiveConsoleSessionId() == session
-            && GetSystemMetrics(SM_CXSCREEN) == 1920
-            && GetSystemMetrics(SM_CYSCREEN) == 1080
-            && GetDpiForSystem() == 96
+            && (desktop == Desktop::AnySize
+                || (GetSystemMetrics(SM_CXSCREEN) == 1920
+                    && GetSystemMetrics(SM_CYSCREEN) == 1080
+                    && GetDpiForSystem() == 96))
             && GetUserDefaultLocaleName(locale.as_mut_ptr(), locale.len() as i32) == 6;
         SetThreadDpiAwarenessContext(old);
         valid
@@ -182,7 +202,7 @@ pub(crate) fn guest_guard(purpose: Option<Purpose>) -> Result<Guest> {
             "SELECT InterfaceIndex FROM Win32_NetworkAdapterConfiguration WHERE IPEnabled = TRUE",
         )
         .map_err(|_| deny())?;
-    if !adapters.is_empty() {
+    if network == Network::Absent && !adapters.is_empty() {
         return Err(unavailable("lab guest has an IP-enabled adapter"));
     }
     let memory: Vec<PhysicalMemory> = conn
@@ -237,13 +257,36 @@ mod files;
 
 mod process;
 
-pub(crate) fn verification_cedar_hashes() -> Result<(String, String)> {
-    let marker = guest_guard(Some(Purpose::Verification))?.marker;
+/// The running program is the one that the host approved for this guest.
+fn approved_program(marker: &Marker) -> Result<()> {
     if files::file_hash(&std::env::current_exe()?)? != marker.agent_sha256 {
         return Err(unavailable(
             "the verification executable does not match guest enrollment",
         ));
     }
+    Ok(())
+}
+
+pub(crate) fn package_guest() -> Result<String> {
+    checked_package_guest(Network::Absent)
+}
+
+pub(crate) fn known_package_guest() -> Result<String> {
+    checked_package_guest(Network::Any)
+}
+
+fn checked_package_guest(network: Network) -> Result<String> {
+    let guest = guard(Some(Purpose::Verification), Desktop::AnySize, network)?;
+    approved_program(&guest.marker)?;
+    if !elevated()? {
+        return Err(unavailable("package checks need the lab administrator"));
+    }
+    Ok(guest.os_build)
+}
+
+pub(crate) fn verification_cedar_hashes() -> Result<(String, String)> {
+    let marker = guest_guard(Some(Purpose::Verification))?.marker;
+    approved_program(&marker)?;
     match (marker.cedar_v1_sha256, marker.cedar_v2_sha256) {
         (Some(a), Some(b)) if is_sha(&a) && is_sha(&b) && a != b => Ok((a, b)),
         _ => Err(unavailable(

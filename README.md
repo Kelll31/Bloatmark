@@ -11,18 +11,18 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Kelll31/Bloatmark/releases/download/v0.1.0-alpha.1/Bloatmark-0.1.0-alpha.1-windows-x64.zip"><img src="docs/readme/download-en.svg" alt="Download Bloatmark for Windows x64 (ZIP)"></a>&nbsp;
+  <a href="https://github.com/Kelll31/Bloatmark/releases/download/v0.1.0-alpha.2/Bloatmark-0.1.0-alpha.2-windows-x64.zip"><img src="docs/readme/download-en.svg" alt="Download Bloatmark for Windows x64 (ZIP)"></a>&nbsp;
   <a href="docs/METHOD.md"><img src="docs/readme/method-en.svg" alt="Measurement method"></a>&nbsp;
   <a href="CONTRIBUTING.md"><img src="docs/readme/contribute-en.svg" alt="Contribute to Bloatmark"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/Kelll31/Bloatmark/releases/download/v0.1.0-alpha.1/Bloatmark-0.1.0-alpha.1-windows-x64.msi"><b>Windows x64 installer · Alpha 1 (MSI)</b></a> · <a href="docs/ALPHA1-MSI.md">Install and remove</a>
+  <a href="https://github.com/Kelll31/Bloatmark/releases/download/v0.1.0-alpha.2/Bloatmark-0.1.0-alpha.2-windows-x64.msi"><b>Windows x64 installer · Alpha 2 (MSI)</b></a> · <a href="docs/ALPHA2-MSI.md">Install and remove</a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/Kelll31/Bloatmark/releases/tag/v0.1.0-alpha.1"><img src="docs/readme/release.svg" alt="Release notes for v0.1.0-alpha.1"></a>
-  <a href="https://github.com/Kelll31/Bloatmark/releases/download/v0.1.0-alpha.1/SHA256SUMS"><img src="docs/readme/sha256.svg" alt="Download SHA-256 checksums"></a>
+  <a href="https://github.com/Kelll31/Bloatmark/releases/tag/v0.1.0-alpha.2"><img src="docs/readme/release.svg" alt="Release notes for v0.1.0-alpha.2"></a>
+  <a href="https://github.com/Kelll31/Bloatmark/releases/download/v0.1.0-alpha.2/SHA256SUMS"><img src="docs/readme/sha256.svg" alt="Download SHA-256 checksums"></a>
   <a href="docs/STATUS.md"><img src="docs/readme/status-en.svg" alt="Project status"></a>
   <a href="LICENSE"><img src="docs/readme/license.svg" alt="MIT license"></a>
   <a href="https://github.com/Kelll31/Bloatmark/releases"><img src="https://raw.githubusercontent.com/Kelll31/Bloatmark/readme-stats/downloads-en.svg" alt="Windows x64 ZIP downloads across all releases"></a>
@@ -52,18 +52,18 @@ Three clean virtual machines per release. Each ran the official x64 MSI and open
 
 The first launch of 26.06 took **0.71 s, 6.67 s and 3.43 s** across three guests. With this much variation, a median alone cannot establish a speedup.
 
-Open **Compare 7-Zip** in a build from this checkout. Select a metric to inspect the individual observations. Press **X** to swap A and B. The report uses the first launch after each clean install and 120 seconds of idle measurements. A dash means no usable observation.
+Start `bloatmark.exe` and choose **Compare 7-Zip**. Select a metric to inspect the individual observations. Press **X** to swap A and B. The report uses the first launch after each clean install and 120 seconds of idle measurements. A dash means no usable observation.
 
-**The published Alpha 1 downloads above include the earlier synthetic demo.** Use the [source build](#from-source) for the 7-Zip comparison.
+**The MSI and the portable ZIP above include this comparison.** It works offline. You can also build it [from source](#from-source).
 
-### Try Bloatmark Alpha 1
+### Try Bloatmark Alpha 2
 
-The MSI and Windows executables are unsigned. Check the [MSI checksum](https://github.com/Kelll31/Bloatmark/releases/download/v0.1.0-alpha.1/Bloatmark-0.1.0-alpha.1-windows-x64.msi.sha256) before installing or compare the portable ZIP with `SHA256SUMS`.
+The MSI and Windows executables are unsigned. Check the [MSI checksum](https://github.com/Kelll31/Bloatmark/releases/download/v0.1.0-alpha.2/Bloatmark-0.1.0-alpha.2-windows-x64.msi.sha256) before installing or compare the portable ZIP with `SHA256SUMS`.
 
 - **MSI** · Run the installer with administrator approval. Open **Bloatmark** or **Bloatmark Studio** from Start. Save projects and imported objects to a writable folder.
 - **Portable ZIP** · Extract the whole archive into a writable folder. The demo runs offline without installation or administrator privileges.
 
-Open **bloatmark.exe** and choose **Open demo** to try the original sample. Use **bloatmark-studio.exe** for the separate 14-entry plan exercise. Both applications work offline. **START.html** also links to the prebuilt report, catalog and recognition gallery.
+Open **bloatmark.exe** and choose **Compare 7-Zip**. Use **bloatmark-studio.exe** for the separate 14-entry plan exercise. Both applications work offline. **START.html** also links to the prebuilt report, catalog and recognition gallery.
 
 ### From source
 
@@ -89,7 +89,7 @@ The [CLI guide](docs/DATA.md) covers the separate synthetic exercise, including 
 The Rust desktop uses Iced with tiny-skia by default. Build with `cargo build --release --locked -p bloatmark --features gpu` for the optional hardware renderer. The same typed calculations power the CLI, native views and static HTML. The desktop and offline pages use a horizontal workspace. English, Russian and Spanish are bundled.
 
 1. Check the [support matrix](docs/SUPPORT.md) and run `bloatmark doctor --json`. A local demo or self-profile needs no VM.
-2. See [the Windows lab guide](docs/LAB.md) for controlled measurements. The built-in lab runs fixed test recipes in dedicated Hyper-V guests. The 7-Zip measurements were collected separately. The app cannot run an arbitrary installer.
+2. See [the Windows lab guide](docs/LAB.md) for controlled measurements. The built-in lab runs fixed test recipes in dedicated Hyper-V guests. The 7-Zip measurements were collected separately. The app cannot run an arbitrary installer. Studio can [open and compare any MSI](docs/STUDIO.md#open-and-compare-msi-packages) without installing it.
 3. For an owned portable payload, read [packaging](docs/PACKAGING.md) and [Studio](docs/STUDIO.md). Package creation and lifecycle verification are separate operations. Test installation, repair, upgrade and removal separately for each MSI. Record its SHA-256 with the results.
 
 ### Contribute
@@ -104,4 +104,4 @@ Bloatmark’s source code and original artwork are licensed under [MIT](LICENSE)
 
 Bundled fonts retain their OFL licenses. Other third-party components retain their own terms. [Artwork and third-party credits](docs/LICENSING.md)
 
-To remove the tools, close the windows and remove the extracted directory after preserving any evidence, plans, databases and project objects you need. Preferences are stored under `%LOCALAPPDATA%\Bloatmark`. Guest enrollment and installed applications have separate lifecycles.
+To remove the tools, close the windows and remove the extracted directory after preserving any evidence, plans, databases and project objects you need. Preferences and the files you import into Studio are stored under `%LOCALAPPDATA%\Bloatmark`. Guest enrollment and installed applications have separate lifecycles.

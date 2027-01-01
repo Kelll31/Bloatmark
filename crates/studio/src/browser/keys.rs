@@ -3,9 +3,9 @@
 use super::{
     Dialog, Focus, Message, Notice, QUERY, SCROLL, State, Workspace,
     index::{fields, headlines},
-    model::{Changes, PAGE, Stage, highlight},
+    model::{Changes, PAGE, Stage},
 };
-use crate::{Route, ui::Ui};
+use crate::{Route, shortcut, ui::Ui};
 use iced::{
     Task,
     keyboard::{Key, Modifiers, key::Named},
@@ -165,7 +165,7 @@ impl State {
                     Focus::SideReport(1),
                 ]);
                 keys.extend(data.metric_keys().into_iter().map(Focus::Detail));
-                if let Some(metric) = data.comparison.as_ref().and_then(highlight) {
+                if let Some(metric) = data.comparison.as_ref().and_then(|c| c.leading_change()) {
                     keys.push(Focus::Highlight(metric));
                 }
                 if !self.is_pilot() {
@@ -302,29 +302,24 @@ impl State {
         let data = self.data();
         let control = modifiers.command();
         if let Key::Character(c) = key {
-            // Iced routes logical characters here. Support the same physical
-            // shortcut positions with the Russian keyboard layout selected.
-            let code = c.to_lowercase();
-            if control && matches!(code.as_str(), "o" | "щ") && self.loader.is_some() {
+            let code = shortcut(c);
+            if control && code == Some('o') && self.loader.is_some() {
                 return Some(M::Load(None));
             }
             if self.route == Route::Index
                 && !data.rows.is_empty()
-                && (code == "/" || (control && matches!(code.as_str(), "f" | "а")))
+                && (code == Some('/') || (control && code == Some('f')))
             {
                 return Some(M::Focus(Focus::Query));
             }
-            if self.route == Route::Report
-                && data.current.is_some()
-                && control
-                && matches!(code.as_str(), "s" | "ы")
+            if self.route == Route::Report && data.current.is_some() && control && code == Some('s')
             {
                 return Some(M::Export);
             }
             if self.route == Route::Compare
                 && data.comparison.is_some()
                 && !control
-                && matches!(code.as_str(), "x" | "ч")
+                && code == Some('x')
             {
                 return Some(M::Swap);
             }

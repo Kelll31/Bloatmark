@@ -36,7 +36,7 @@ The table describes a full lab-v1 report. The 7-Zip comparison covers the downlo
 
 [Puff](FUGU.md) uses the unrounded RAM median in MiB on the same logarithmic scale for both releases. Missing RAM has no silhouette. Measured zero has a small silhouette and an explicit numeric zero. A figure never represents disk usage. If a permitted trace exists, the charts use one complete trial per release. Each open and closed window has its own time origin. The accompanying tables include every observed interval in milliseconds, bytes and basis points. The public projection contains no process names or IDs.
 
-For lab-v1, a delta requires three usable experiment/control pairs per version with matching conditions. The 7-Zip pilot compares three clean Windows guests per version without blank controls. When the ranges overlap, the row carries a warning. A positive baseline permits a relative percentage. The main CPU change is in percentage points. The largest change uses the absolute percentage among eligible, positive-baseline metrics excluding CPU. See the [method](METHOD.md) for limitations.
+For lab-v1, a delta requires three usable experiment/control pairs per version with matching conditions. The 7-Zip pilot compares three clean Windows guests per version without blank controls. When the ranges overlap, the row carries a warning. A positive baseline permits a relative percentage. The main CPU change is in percentage points. The largest change uses the absolute percentage among eligible, positive-baseline metrics excluding CPU. Metrics with overlapping ranges are never highlighted. See the [method](METHOD.md) for limitations.
 
 ## Exports and stable links
 

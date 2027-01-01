@@ -66,7 +66,10 @@ impl State {
                 ]
                 .spacing(12)
                 .align_y(Alignment::Center);
-                let action = b.evidence_id.clone().map(M::Reveal);
+                let action =
+                    b.evidence_id.clone().map(M::Reveal).or_else(|| {
+                        super::product::is_product(b).then_some(M::Page(Page::Product))
+                    });
                 let button = ui
                     .action(container(row).width(Fill).center_y(Fill), Kind::Ghost)
                     .padding([3, 5])
@@ -95,6 +98,8 @@ impl State {
                 ));
         } else {
             body = body
+                .push(caps(ui, ui.t("editor_product")))
+                .push(self.product_card(ui))
                 .push(
                     row![
                         caps(ui, ui.t("studio_local_object_store")),
@@ -177,7 +182,10 @@ impl State {
                     .size(12)
             ]
             .align_y(Alignment::Center),
-            path(ui, format!("SHA-256  {}", plan.source_sha256)),
+            path(
+                ui,
+                format!("{}  {}", ui.t("studio_source_digest"), plan.source_sha256)
+            ),
             ui.rule(),
             rows
         ]

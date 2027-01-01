@@ -36,7 +36,7 @@ cargo run --locked -- studio open tests/vectors/v1/examples/plan.json
 
 With no plan argument Studio uses its desktop exercise. It contains nine file targets, two registry targets, one shortcut and two user-profile entries. The repeated digits in the demo hashes are placeholders. The smaller M0 compatibility fixture in the third command contains exactly three entries. Opening an existing file never appends demonstration objects.
 
-In the Windows portable archive, double-click `bloatmark-studio.exe` to open the built-in exercise. The launcher accepts `bloatmark-studio.exe --lang ru my-plan.json` and `bloatmark-studio.exe --lang es my-plan.json`. If a supplied file is absent or invalid, Studio keeps the current draft and shows the error. Choose **Open** to pick another plan. With no `--store` override, the standalone executable uses `.bloatmark/objects` under its own directory.
+In the Windows portable archive, double-click `bloatmark-studio.exe` to open the built-in exercise. The launcher accepts `bloatmark-studio.exe --lang ru my-plan.json` and `bloatmark-studio.exe --lang es my-plan.json`. If a supplied file is absent or invalid, Studio keeps the current draft and shows the error. Choose **Open** to pick another plan. With no `--store` override, Studio uses the private store in your Windows profile, the same one as the command line.
 
 1. **Changes** selects the first blocking entry. In the demo this is `f03`, the optional `app/preset.json` file. Select **Only blockers** to hide approved entries. Use **All** to show both stages.
 2. In the inspector, enter an operator alias and an optional note **before** choosing **Exclude** or **Include**. The editor records the change immediately. The two profile entries cannot be included. The inspector stays alongside the table. Select a row to update the details, then press Enter to focus the note field.
@@ -66,11 +66,82 @@ The inspector can reopen an observation when the evidence digest, project identi
 
 ## Create and build an owned portable application
 
-Use **From folder**, select a small source directory you have permission to package, enter a product ID and canonical MSI version, and confirm the authorization. Choose the private digest store outside the source directory. Its initial value comes from the CLI `--store` setting and defaults to `.bloatmark/objects`. The folder and its files remain local. The new project initially exists in memory. Review each pending file and export your decisions.
+Use **From folder** and select a source directory you have permission to package. Enter the product name, publisher, product ID and MSI version, then confirm the authorization. File and folder names may contain spaces, parentheses, plus signs, Cyrillic and other scripts. If some files cannot be packaged, Studio names all of them and imports nothing. The private store must be outside the source directory. The folder and its files remain local. The new project initially exists in memory.
 
-**Build MSI** uses the [packaging backend](PACKAGING.md). Select a parent directory for a new `bloatmark-wix` or `bloatmark-msi` subdirectory. A WiX export contains sources and private payload files. The native builder creates an unsigned MSI, checks its structure and leaves guest verification pending. The editor never invokes WiX itself. Object integrity is checked during generation, so even a plan that passed lint can still fail if a referenced file has changed.
+Check the rows you need and choose **Include**. Files that cannot be packaged, such as protected ones, are skipped and counted in the preview. Export the plan to keep your decisions.
+
+**Product and shortcuts** edits what Windows shows in the list of installed apps: name, publisher, website, support page and icon. Add up to 32 Start menu shortcuts, each with its own program, name and arguments. A folder with a single `.exe` gets one suggested shortcut. The product ID also names the folder in Program Files and must stay the same in every version. Plans made before this page existed still open and build as before. Import the folder again to give them product data.
+
+**Build MSI** uses the [packaging backend](PACKAGING.md). Select a parent directory. Each build gets its own new subdirectory named after the product ID and version, for example `my-editor-1.0.0-msi`, then `my-editor-1.0.0-msi-2`. The build page lists the files that were left out. Windows does not install a rebuilt package of the same version over the first one, so raise the version for an update. A WiX export contains sources and private payload files. The native builder creates an unsigned MSI, checks its structure and leaves guest verification pending. The editor never invokes WiX itself. Object integrity is checked during generation, so even a plan that passed lint can still fail if a referenced file has changed.
 
 **Verification → Open build folder** loads the matrix for the selected MSI. The digest identifies that package independently of the open plan. A missing result remains pending. A failed stage displays its diagnostic and return code when supplied. Real verification must run separately on a clean, authorized guest. Studio does not provision guests, grant publishing status or trigger retries.
+
+## Open and compare MSI packages
+
+The **MSI** page explains any MSI file, including packages made by other tools. It only reads the file. Nothing is installed, extracted or run, and no elevation is needed.
+
+Press **Open MSI…** or Ctrl+O, or drop a file on the window. **Compare with a newer one…** adds the second package. Two files dropped together are compared at once, with the lower product version first. **Swap** exchanges them.
+
+- **Overview** says what happens when the second package is installed over the first: it replaces the old version, refuses to install, finds the old version but leaves it, or does not find it. The answer comes from the product and package codes, the `Upgrade` table, the order of the installation steps and the conditions for launch. Setup with a window and a silent installation can end differently, and the page names such a difference. When the tables do not settle the question, the page says so.
+- **Files**, **Registry**, **Services**, **Shortcuts**, **Actions during setup**, **Upgrade rules** and **Other properties** list what the package declares, with resolved folders. In a comparison they start with the differences only. Files are matched by their destination, so new internal identifiers alone are not a change.
+- **Tables** shows every table exactly as stored, for a check of the sections above.
+- Select a row to see its details and its table and key. **Copy** puts them on the clipboard.
+- **Save report…** writes one HTML file without scripts or external resources. An existing file is never replaced.
+
+The command line prints the same result as JSON:
+
+```text
+bloatmark package show tool-1.0.msi
+bloatmark package compare tool-1.0.msi tool-1.1.msi --out difference.html
+```
+
+Limits to keep in mind:
+
+- The upgrade prediction uses the package tables. Opening or comparing packages never installs them. Custom actions can change the outcome. Use a [guest check](#check-an-msi-in-virtual-machines) to observe an actual upgrade.
+- Folders follow the assignments that apply to a first installation without parameters. A folder that depends on the computer stays as a name in brackets.
+- Contents of cabinets are not unpacked. Files that have equal names, sizes and versions but no stored digest are counted as not verified, unless both packages carry the same cabinet.
+- Passwords and values that the author hides from the installation log are replaced. Two different hidden values still count as a change.
+- A table with more than 65,536 rows, or a package in a code page that the reader does not know, such as Thai 874, does not open. The page names the reason. A file whose texts would grow far beyond its own size is refused too.
+- Embedded transforms are compared by digest only. Patches (`.msp`) and separate transforms (`.mst`) are not opened.
+
+## Check an MSI in virtual machines
+
+Opening a package shows what it declares. This check shows what it does. Fresh Windows 11 guests install the package, and the report lists every step with its result.
+
+1. On the **MSI** page open a package. To check an upgrade as well, compare it with the other version.
+2. Press **Check in VMs…**. Name the check. Add setup parameters in the form `NAME=VALUE` if the package needs them, and a program to start if it has no shortcuts. Do not enter passwords: the parameters stay in the files of the check.
+3. **Prepare the check…** copies the packages into a new folder. It installs and starts nothing.
+4. An operator runs the check with the [Hyper-V controller](https://github.com/Kelll31/Bloatmark/blob/main/tools/hyperv/README.md#any-msi). It needs administrator rights and creates virtual machines, so Studio does not do this itself.
+5. **Open check result…** reads the JSON file from the `results` folder of the check. **Save report…** writes one HTML file without scripts.
+
+The command line does the same:
+
+```text
+bloatmark package exam prepare tool-1.1.msi --previous tool-1.0.msi --name tool-1-1
+bloatmark package exam report out/exam/tool-1-1/results/<run>.json --out check.html
+```
+
+`report` exits with 0 when nothing failed, 3 when a step was not done and 7 when a step failed. Results that need attention also exit with 0, so read `status`.
+
+| Result | Meaning |
+| --- | --- |
+| Passed | The step ended as expected |
+| Needs attention | Nothing failed, but a person should decide. Examples are a requested restart, a file left behind, a missing shortcut or a dialog window |
+| Failed | The package did not do what it declares |
+| Not done | The step did not run or was cut off. Nothing is known about it |
+
+Limits to keep in mind:
+
+- Each guest runs once, on one Windows 11 build, without a network. Setup is silent and runs under an administrator account.
+- Programs are started and closed, ten at most. Whether they work is not checked. The guests grant administrator rights without a question, because nobody is there to confirm them.
+- Signature, SmartScreen and antivirus verdicts are not checked.
+- Only shortcuts to an `.exe` file of the package are opened. Shortcuts to other programs are named in the report.
+- Some folders and registry names are only known during installation. Files, shortcuts and registry entries that depend on them are listed as not recognized, not as missing.
+- Changes that look like the work of Windows are listed apart and can include something of the package.
+
+### Reading a real result
+
+The [7-Zip guest check](https://github.com/Kelll31/Bloatmark/blob/main/tools/hyperv/README.md#7-zip-guest-check) returned **Needs attention**. Both guests launched the File Manager and removed the application. Repair restored the deleted `7z.exe` byte for byte. The earlier File Manager process was still running after the upgrade, and both guests retained settings under `HKCU\Software\7-Zip`. Each final scan also counted 50 places it could not read. A successful installer exit alone cannot answer those questions.
 
 ## Language resources
 

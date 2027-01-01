@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="110" height="28" viewBox="0 -2 110 28" role="img" aria-label="v0.1.0-alpha.1">
+<svg xmlns="http://www.w3.org/2000/svg" width="110" height="28" viewBox="0 -2 110 28" role="img" aria-label="v0.1.0-alpha.2">
   <rect x="0.5" y="0.5" width="109" height="23" rx="6" fill="#19262e" stroke="#425565"/>
   <path transform="translate(5 4) scale(.6667)" d="M2.8 7 12 2l9.2 5v10L12 22l-9.2-5ZM3 7l9 5 9-5M12 12v10M7.5 4.5l9 5" fill="none" stroke="#ffcf47" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-  <text x="64" y="16.3" text-anchor="middle" fill="#e9edf3" font-family="Segoe UI, Arial, Liberation Sans, sans-serif" font-size="12" font-weight="600">v0.1.0-alpha.1</text>
+  <text x="64" y="16.3" text-anchor="middle" fill="#e9edf3" font-family="Segoe UI, Arial, Liberation Sans, sans-serif" font-size="12" font-weight="600">v0.1.0-alpha.2</text>
 </svg>

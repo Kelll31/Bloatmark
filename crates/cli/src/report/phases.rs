@@ -239,22 +239,12 @@ pub fn relative(row: &bloatmark_core::ComparisonRow, lang: Lang) -> String {
 }
 
 fn largest(html: &mut String, c: &Comparison, lang: Lang) {
-    let largest = c
-        .metrics
-        .iter()
-        .filter(|(m, _)| m.unit() != Unit::BasisPoints)
-        .filter_map(|(&m, row)| Some((m, row, row.percent?)))
-        .max_by(|a, b| a.2.abs().total_cmp(&b.2.abs()).then_with(|| b.0.cmp(&a.0)));
-    if let Some((m, row, _)) = largest.filter(|(_, _, p)| *p != 0.) {
-        let overlap = if row.ranges_overlap {
-            format!(r#"<p class="warning">{}</p>"#, lang.t("report_overlap"))
-        } else {
-            String::new()
-        };
+    if let Some(m) = c.leading_change() {
+        let row = &c.metrics[&m];
         write!(
             html,
             r##"<aside class="notable"><div><p class="kicker">{}</p>
-<a href="#detail-{}"><b>{}</b> · {} · {}</a>{overlap}</div><p class="hint">{}</p></aside>"##,
+<a href="#detail-{}"><b>{}</b> · {} · {}</a></div><p class="hint">{}</p></aside>"##,
             esc(lang.t("browser_largest")),
             m.key(),
             esc(m.title(lang)),

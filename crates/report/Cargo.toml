@@ -1,0 +1,17 @@
+[package]
+name = "bloatmark-report"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+bloatmark-i18n.workspace = true
+bloatmark-packaging.workspace = true
+serde_json.workspace = true
+time.workspace = true
+
+[dev-dependencies]
+msi = "0.11"
+tempfile.workspace = true

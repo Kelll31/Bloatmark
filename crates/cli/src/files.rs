@@ -43,7 +43,13 @@ pub fn write(path: &Path, data: impl AsRef<[u8]>) -> Result<()> {
     ensure_parent(path)?;
     let mut f = File::create_new(path)
         .map_err(|_| Failure::input("cannot create file, use a fresh output path"))?;
-    f.write_all(data.as_ref())?;
+    let written = f.write_all(data.as_ref()).and_then(|()| f.flush());
+    drop(f);
+    if let Err(error) = written {
+        // Half a file must not look like a finished one.
+        fs::remove_file(path)?;
+        return Err(error.into());
+    }
     Ok(())
 }
 pub fn json(path: &Path, data: &impl serde::Serialize) -> Result<()> {

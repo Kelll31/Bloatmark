@@ -1,4 +1,6 @@
-use crate::{Decision, Entry, Error, Plan, Result, model, project};
+use crate::{
+    Decision, Entry, Error, Plan, Product, Reason, Rejected, Result, model, names, product, project,
+};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
@@ -6,7 +8,7 @@ use std::fs::{self, File, Metadata};
 use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
 
-const MAX_SINGLE: u64 = 128 * 1024 * 1024;
+pub(crate) const MAX_SINGLE: u64 = 128 * 1024 * 1024;
 pub(crate) const MAX_TOTAL: u64 = 256 * 1024 * 1024;
 pub(crate) fn digest(data: &[u8]) -> String {
     use std::fmt::Write as _;
@@ -177,49 +179,154 @@ pub(crate) fn sensitive(path: &str) -> bool {
         || path.ends_with(".log")
 }
 
-fn gather(
-    root: &Path,
-    dir: &Path,
-    set: &mut BTreeSet<String>,
-    files: &mut Vec<(String, PathBuf)>,
-) -> Result<()> {
-    check_path(dir)?;
-    for item in fs::read_dir(dir)? {
-        let path = item?.path();
-        let m = fs::symlink_metadata(&path)?;
-        if redirected(&m) || !(m.is_dir() || m.is_file()) {
-            return Err(Error::Blocked(
-                "portable input contains a link, junction or special file".into(),
-            ));
-        }
-        let rel = path
-            .strip_prefix(root)
-            .map_err(|_| Error::Blocked("file escaped input directory".into()))?;
-        let rel = rel
-            .to_str()
-            .ok_or_else(|| Error::Blocked("non-UTF8 portable path".into()))?
-            .replace(std::path::MAIN_SEPARATOR, "/");
-        let target = format!("app/{rel}");
-        if !model::safe_target(&target) || !set.insert(target.to_ascii_lowercase()) {
-            return Err(Error::Blocked(
-                "invalid, reserved or ambiguous portable destination".into(),
-            ));
-        }
-        if set.len() > model::MAX_FILES * 2 || files.len() >= model::MAX_FILES {
-            return Err(Error::Blocked(
-                "portable import is limited to 4096 files and 8192 objects".into(),
-            ));
-        }
-        if m.is_dir() && !sensitive(&target) {
-            gather(root, &path, set, files)?;
-        } else {
-            files.push((target, path));
-        }
-    }
-    Ok(())
+/// One walk over the chosen folder. Unusable paths are collected, so the
+/// operator sees all of them at once.
+struct Walk<'a> {
+    root: &'a Path,
+    /// Product id for the wide name grammar, `None` for version 1.
+    wide: Option<&'a str>,
+    seen: BTreeSet<String>,
+    files: Vec<(String, PathBuf)>,
+    rejected: Vec<Rejected>,
+    /// Bytes that will be copied into the store.
+    size: u64,
 }
 
-fn put(store: &Path, data: &[u8]) -> Result<String> {
+impl<'a> Walk<'a> {
+    fn new(root: &'a Path, wide: Option<&'a str>) -> Self {
+        Self {
+            root,
+            wide,
+            seen: BTreeSet::new(),
+            files: Vec::new(),
+            rejected: Vec::new(),
+            size: 0,
+        }
+    }
+
+    fn problem(&mut self, target: &str, path: &Path, m: &Metadata) -> Option<Reason> {
+        if redirected(m) || !(m.is_dir() || m.is_file()) {
+            return Some(Reason::Link);
+        }
+        let name = match self.wide {
+            _ if path.to_str().is_none() => Some(Reason::Name),
+            Some(app_id) => names::problem(app_id, target),
+            None => (!model::safe_target(target)).then_some(Reason::Name),
+        };
+        if name.is_some() {
+            return name;
+        }
+        if !self.seen.insert(names::fold(target)) {
+            return Some(Reason::Duplicate);
+        }
+        (m.is_file() && !sensitive(target) && m.len() > MAX_SINGLE).then_some(Reason::TooLarge)
+    }
+
+    fn relative(&self, path: &Path) -> Result<String> {
+        Ok(path
+            .strip_prefix(self.root)
+            .map_err(|_| Error::Blocked("file escaped input directory".into()))?
+            .to_string_lossy()
+            .replace(std::path::MAIN_SEPARATOR, "/"))
+    }
+
+    fn unreadable(&mut self, path: String) {
+        self.rejected.push(Rejected {
+            path,
+            reason: Reason::Unreadable,
+        });
+    }
+
+    fn gather(&mut self, dir: &Path) -> Result<()> {
+        check_path(dir)?;
+        for item in fs::read_dir(dir)? {
+            let path = item?.path();
+            let relative = self.relative(&path)?;
+            let Ok(m) = fs::symlink_metadata(&path) else {
+                self.unreadable(relative);
+                continue;
+            };
+            let target = format!("app/{relative}");
+            if let Some(reason) = self.problem(&target, &path, &m) {
+                self.rejected.push(Rejected {
+                    path: relative,
+                    reason,
+                });
+            } else if m.is_dir() && !sensitive(&target) {
+                match self.gather(&path) {
+                    // The rest of the folder is still checked, so the
+                    // operator learns about every problem at once.
+                    Err(Error::Io(_)) => self.unreadable(relative),
+                    other => other?,
+                }
+            } else {
+                if !sensitive(&target) {
+                    self.size += m.len();
+                }
+                self.files.push((target, path));
+            }
+            if self.seen.len() + self.rejected.len() > model::MAX_FILES * 2
+                || self.files.len() > model::MAX_FILES
+            {
+                return Err(Error::Blocked(
+                    "portable import is limited to 4096 files and 8192 objects".into(),
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    fn finish(mut self) -> Result<Vec<(String, PathBuf)>> {
+        if !self.rejected.is_empty() {
+            // The import has failed already. Name the locked files as well.
+            let locked = self
+                .files
+                .iter()
+                .filter(|(target, path)| packaged(target) && fs::File::open(path).is_err())
+                .map(|(target, _)| unread(target));
+            self.rejected.extend(locked);
+        }
+        rejected(self.rejected)?;
+        if self.files.is_empty() {
+            return Err(Error::Blocked("empty portable directory".into()));
+        }
+        if self.size > MAX_TOTAL {
+            return Err(Error::Blocked(format!(
+                "the folder holds {} MiB, one package takes up to {} MiB",
+                self.size.div_ceil(1 << 20),
+                MAX_TOTAL >> 20
+            )));
+        }
+        self.files.sort_by(|a, b| a.0.cmp(&b.0));
+        Ok(self.files)
+    }
+}
+
+fn is_driver(target: &str) -> bool {
+    target.to_ascii_lowercase().ends_with(".sys")
+}
+
+/// Drivers and private files are listed in the plan, but never opened.
+fn packaged(target: &str) -> bool {
+    !is_driver(target) && !sensitive(target)
+}
+
+fn unread(target: &str) -> Rejected {
+    Rejected {
+        path: target.strip_prefix("app/").unwrap_or(target).into(),
+        reason: Reason::Unreadable,
+    }
+}
+
+fn rejected(mut files: Vec<Rejected>) -> Result<()> {
+    if files.is_empty() {
+        return Ok(());
+    }
+    files.sort_by(|a, b| a.path.cmp(&b.path));
+    Err(Error::Files(files))
+}
+
+pub(crate) fn put(store: &Path, data: &[u8]) -> Result<String> {
     let hash = digest(data);
     let path = store.join(&hash);
     check_path(&path)?;
@@ -275,8 +382,12 @@ pub(crate) fn manifest(plan: &Plan) -> Result<(String, Vec<u8>)> {
         })
         .collect();
     objects.sort_by_key(|e| e.evidence_id);
+    let domain = match plan.schema_version {
+        2 => "authorized-portable-v2",
+        _ => "authorized-portable-v1",
+    };
     let bytes = serde_json::to_vec(&(
-        "authorized-portable-v1",
+        domain,
         &plan.app_id,
         &plan.version,
         &plan.arch,
@@ -287,8 +398,30 @@ pub(crate) fn manifest(plan: &Plan) -> Result<(String, Vec<u8>)> {
     Ok((digest(&bytes), bytes))
 }
 
+/// An ordinary program folder chosen by an operator with rights to it.
+pub struct Import<'a> {
+    pub root: &'a Path,
+    pub store: &'a Path,
+    pub app_id: &'a str,
+    pub version: &'a str,
+    pub product: Product,
+    pub authorized: bool,
+}
+
 /// Import expressly authorized files into a local content-addressed store.
-/// Material starts in review. Sensitive entries remain visible but have no blob.
+/// Material starts in review. Sensitive entries remain visible but have no
+/// blob. File names may use any characters Windows shows as they are.
+pub fn import(request: &Import) -> Result<Plan> {
+    let mut plan = shell(request.app_id, request.version, 2);
+    plan.product = Some(request.product.clone());
+    product::validate(&plan)?;
+    read_folder(request, &mut plan)?;
+    plan.shortcuts = product::suggest(&request.product, &plan.entries);
+    seal(plan, request.store)
+}
+
+/// Version 1 import: ASCII names and one fixed shortcut. The verified release
+/// and laboratory packages depend on its exact output.
 pub fn portable(
     root: &Path,
     store: &Path,
@@ -296,12 +429,63 @@ pub fn portable(
     version: &str,
     authorized: bool,
 ) -> Result<Plan> {
-    if !authorized {
+    let request = Import {
+        root,
+        store,
+        app_id,
+        version,
+        product: Product::default(),
+        authorized,
+    };
+    let mut plan = shell(app_id, version, 1);
+    read_folder(&request, &mut plan)?;
+    let mut programs = plan.entries.iter().filter(|e| product::is_program(e));
+    if let (Some(program), None) = (programs.next(), programs.next()) {
+        let menu = Entry {
+            evidence_id: "menu".into(),
+            kind: "shortcut".into(),
+            decision: Decision::Exclude,
+            reason: "optional".into(),
+            source_ref: program.source_ref.clone(),
+            target: "menu/Start.lnk".into(),
+        };
+        plan.entries.push(menu);
+    }
+    seal(plan, store)
+}
+
+pub(crate) fn shell(app_id: &str, version: &str, schema_version: u32) -> Plan {
+    Plan {
+        schema_version,
+        kind: "portable".into(),
+        app_id: app_id.into(),
+        version: version.into(),
+        source_sha256: String::new(),
+        arch: "x64".into(),
+        scope: "machine".into(),
+        upgrade_code: project::upgrade_code(app_id),
+        product: None,
+        shortcuts: Vec::new(),
+        entries: Vec::new(),
+        history: Vec::new(),
+    }
+}
+
+/// Validate the request and return the resolved input directory.
+fn input_directory(request: &Import) -> Result<PathBuf> {
+    let Import {
+        root,
+        store,
+        app_id,
+        version,
+        ..
+    } = request;
+    if !request.authorized {
         return Err(Error::Blocked(
             "portable import requires explicit rights confirmation (--authorized)".into(),
         ));
     }
-    if !model::valid_id(app_id) || !model::safe_part(app_id) || !model::msi_version(version) {
+    if !model::valid_product_id(app_id) || !model::msi_version(version) {
         return Err(Error::Invalid(
             "use a lowercase product id and canonical MSI major.minor.build".into(),
         ));
@@ -326,40 +510,30 @@ pub fn portable(
             "separate the input directory and object store".into(),
         ));
     }
-    let mut paths = Vec::new();
-    gather(&input, &input, &mut BTreeSet::new(), &mut paths)?;
-    if paths.is_empty() {
-        return Err(Error::Blocked("empty portable directory".into()));
-    }
-    paths.sort_by(|a, b| a.0.cmp(&b.0));
-    ensure_dir(store)?;
-    let mut plan = Plan {
-        schema_version: 1,
-        kind: "portable".into(),
-        app_id: app_id.into(),
-        version: version.into(),
-        source_sha256: String::new(),
-        arch: "x64".into(),
-        scope: "machine".into(),
-        upgrade_code: project::upgrade_code(app_id),
-        entries: Vec::new(),
-        history: Vec::new(),
-    };
+    Ok(input)
+}
+
+fn read_folder(request: &Import, plan: &mut Plan) -> Result<()> {
+    let input = input_directory(request)?;
+    let wide = (plan.schema_version == 2).then_some(request.app_id);
+    let mut walk = Walk::new(&input, wide);
+    walk.gather(&input)?;
+    let paths = walk.finish()?;
+    ensure_dir(request.store)?;
     let mut used = 0;
-    let mut executables = Vec::new();
+    let mut unreadable = Vec::new();
     for (i, (target, path)) in paths.into_iter().enumerate() {
-        let (kind, decision, reason, source_ref) = if target.to_ascii_lowercase().ends_with(".sys")
-        {
+        let (kind, decision, reason, source_ref) = if is_driver(&target) {
             ("driver", Decision::Exclude, "not_supported", None)
         } else if sensitive(&target) {
             ("user_data", Decision::Exclude, "sensitive", None)
         } else {
-            let bytes = read_local(&path, MAX_SINGLE.min(MAX_TOTAL - used))?;
+            let Ok(bytes) = read_local(&path, MAX_SINGLE.min(MAX_TOTAL - used)) else {
+                unreadable.push(unread(&target));
+                continue;
+            };
             used += bytes.len() as u64;
-            let hash = put(store, &bytes)?;
-            if target.to_ascii_lowercase().ends_with(".exe") {
-                executables.push(hash.clone());
-            }
+            let hash = put(request.store, &bytes)?;
             ("file", Decision::Review, "pending", Some(hash))
         };
         plan.entries.push(Entry {
@@ -371,16 +545,10 @@ pub fn portable(
             target,
         });
     }
-    if executables.len() == 1 {
-        plan.entries.push(Entry {
-            evidence_id: "menu".into(),
-            kind: "shortcut".into(),
-            decision: Decision::Exclude,
-            reason: "optional".into(),
-            source_ref: executables.pop(),
-            target: "menu/Start.lnk".into(),
-        });
-    }
+    rejected(unreadable)
+}
+
+fn seal(mut plan: Plan, store: &Path) -> Result<Plan> {
     plan.entries.push(Entry {
         evidence_id: "version".into(),
         kind: "registry".into(),
