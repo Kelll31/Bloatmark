@@ -1,9 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="121" height="28" viewBox="0 -2 121 28" role="img" aria-label="Downloads · 11">
+<svg xmlns="http://www.w3.org/2000/svg" width="121" height="28" viewBox="0 -2 121 28" role="img" aria-label="Downloads · 20">
   <rect x="0.5" y="0.5" width="120" height="23" rx="6" fill="#19262e" stroke="#425565"/>
   <g transform="translate(5 4) scale(.6667)" color="#5ed6ad"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></g>
   <path d="M93.5 5v14" stroke="#425565"/>
   <g text-anchor="middle" font-family="Segoe UI, Arial, Liberation Sans, sans-serif" font-size="12">
     <text x="55" y="16.3" fill="#e9edf3" font-weight="600">Downloads</text>
-    <text x="107" y="16.3" fill="#5ed6ad" font-weight="700">11</text>
+    <text x="107" y="16.3" fill="#5ed6ad" font-weight="700">20</text>
   </g>
 </svg>
