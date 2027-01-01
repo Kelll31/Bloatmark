@@ -227,12 +227,14 @@ fn guide(src: &Path, dst: &Path, in_docs: bool) -> Result {
             Some("README.md" | "README.ru.md" | "README.es.md")
         )
     {
-        const STATS: &str =
-            r#"src="https://raw.githubusercontent.com/Kelll31/Bloatmark/readme-stats/"#;
-        const RUSTYARD: &str = r#"src="https://rustyard.store/badge.svg""#;
+        const REMOTE_BADGES: [&str; 3] = [
+            r#"src="https://raw.githubusercontent.com/Kelll31/Bloatmark/readme-stats/"#,
+            r#"src="https://rustyard.store/badge.svg""#,
+            r#"src="https://awesome.re/mentioned-badge-flat.svg""#,
+        ];
         text = text
             .split_inclusive('\n')
-            .filter(|line| !line.contains(STATS) && !line.contains(RUSTYARD))
+            .filter(|line| !REMOTE_BADGES.iter().any(|&src| line.contains(src)))
             .collect();
     }
     let (from, to) = if in_docs {
@@ -808,6 +810,7 @@ mod tests {
             "<img src=\"https://raw.githubusercontent.com/Kelll31/Bloatmark/readme-stats/downloads-en.svg\">\n",
             "<img src=\"https://raw.githubusercontent.com/Kelll31/Bloatmark/readme-stats/stars-en.svg\">\n",
             "<br><a href=\"https://rustyard.store/apps/bloatmark/\"><img src=\"https://rustyard.store/badge.svg\" width=\"139\" height=\"24\" alt=\"Listed on Rustyard\"></a>\n",
+            "<img src=\"https://awesome.re/mentioned-badge-flat.svg\">\n",
         );
         let input = format!("{before}{badges}{after}");
         for name in ["README.md", "README.ru.md", "README.es.md"] {

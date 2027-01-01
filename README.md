@@ -26,6 +26,7 @@
   <a href="docs/STATUS.md"><img src="docs/readme/status-en.svg" alt="Project status"></a>
   <a href="LICENSE"><img src="docs/readme/license.svg" alt="MIT license"></a>
   <br><a href="https://rustyard.store/apps/bloatmark/"><img src="https://rustyard.store/badge.svg" width="139" height="24" alt="Listed on Rustyard"></a>
+  <a href="https://github.com/jaywcjlove/awesome-rust-apps#system-monitoring--management"><img src="https://awesome.re/mentioned-badge-flat.svg" width="132" height="24" alt="Mentioned in Awesome Rust Apps"></a>
   <a href="https://github.com/Kelll31/Bloatmark/graphs/contributors"><img src="docs/readme/team.svg" alt="Bloatmark Team · View contributors"></a>
   <a href="https://github.com/Kelll31/Bloatmark/releases"><img src="https://raw.githubusercontent.com/Kelll31/Bloatmark/readme-stats/downloads-en.svg" alt="Windows x64 ZIP downloads across all releases"></a>
   <a href="https://github.com/Kelll31/Bloatmark/stargazers"><img src="https://raw.githubusercontent.com/Kelll31/Bloatmark/readme-stats/stars-en.svg" alt="GitHub stars"></a>
